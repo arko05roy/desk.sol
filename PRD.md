@@ -1,0 +1,399 @@
+# desk.sol: Product Requirements & Build Plan (Solana devnet v0)
+
+> Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
+> Status: draft · 2026-12-03 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+
+---
+
+## 0. Reality check from the docs (read first)
+
+The docs were read on 2026-12-03. Four findings change the plan written in `brand.md`.
+
+| # | Finding | Source | Impact |
+|---|---|---|---|
+| R1 | **Phoenix (Rise) has no devnet.** The API is `https://perp-api.phoenix.trade`, the RPC in its examples is mainnet, and the docs never mention devnet or testnet. The only local option is the `phoenix-rise-litesvm-test` crate. | docs.phoenix.trade/sdk/rise.md | On devnet we can't route to real Phoenix. We build a **Perp Venue adapter**: a devnet **mock perp program** (`desk_perp_sim`) behind the same interface as the mainnet Rise adapter. |
+| R2 | **NVDA and AAPL are Cross margin, not Isolated.** The spec table lists NVDA 20× (Cross), AAPL 20× (Cross), ORCL 10×, MU 15×, and SPCX 15× (Cross). Isolated-only markets are GOLD, SILVER, COPPER, WTIOIL and the pre-IPO ANTHROPIC market. Rise still supports isolated **subaccounts** (index ≥1, max 1 position) on any market, through `place-isolated-market-order`. | docs.phoenix.trade/phoenix/real-world-assets/market-specs, /sdk/accounts.md | Correct brand.md §4 and §16.2. We isolate through **subaccounts**, not through isolated-only markets. Each event trade gets its own subaccount, so its max loss is bounded by the collateral transferred into it. |
+| R3 | **There are two pm-AMM deployments.** Predict (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, same ID on devnet and mainnet, 2% fee on the USDC leg split 50/50 with the creator, TS SDK `@pm-amm/sdk`) and Mattdgn (`8V872cTK…MZNj`, 0% fees). | predict-pm-amm.dev, predict-pm-amm.dev/hackathon.md, github.com/Mattdgn/pm-amm | Use **Predict**. It is the one with the creator fee from our business model. |
+| R4 | **The pm-AMM has no oracle, an unaudited program and a single upgrade key.** The market creator resolves each market after `endTs`, and markets must last at least 300 s. | predict-pm-amm.dev §7 | We run a **resolver service** that applies the published rule and publishes evidence (brand.md §14.3). We also cap trade size. |
+
+Devnet collateral: Predict's mock USDC `mUSDC` (`3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, 6 decimals). Its faucet is `POST https://pm-amm-devnet.vercel.app/api/faucet {"wallet":…}` and gives 1,000 mUSDC once per hour. **On devnet both legs settle in mUSDC.**
+
+---
+
+## 1. Goal & success criteria (devnet v0)
+
+**Goal:** a user with a devnet wallet can go through the whole loop (calendar → take an event trade → watch live → auto-settle → result card) with real on-chain transactions, and the max loss holds exactly.
+
+**Production-grade from day 1.** Devnet is a settlement network, not a demo. The product ships with:
+- **The full Phoenix market universe:** every equity and ETF perp Phoenix lists, which is 43 equities plus QQQ, SPY and TLT at the time of writing. `desk_perp_sim` mirrors them with the same symbols, maximum leverage and margin parameters. Markets are loaded from Phoenix `GET /v1/view/exchange/markets` and re-synced every day, never hard-coded.
+- **A real earnings calendar:** the next 8 weeks of earnings dates for all of those names, pulled automatically from free, keyless sources (see calendar-sync in §5.5). No hand-seeded or fake events, and no paid data.
+- **Real prices:** Pyth Hermes for every listed equity, posted on devnet through the Pyth receiver. A scripted price replay exists only in the e2e test environment, never in the user-facing deployment.
+- **A production stack:** a real domain, TLS, uptime monitoring, error tracking, alerting, CI/CD, database backups, and staging and prod environments. The devnet status appears as one discreet "Test network" chip, not banners all over the app.
+
+**Done when:**
+1. The calendar shows every upcoming earnings event across the full market list. Each event has its expected move, its published resolution rule and a live max-loss quote.
+2. "Take the trade" is **one wallet signature**. It opens the perp leg and buys protection atomically. If the transaction is too large, it becomes a v0 transaction with an ALT, and only then a 2-transaction bundle. See §6.4.
+3. At window end, a keeper closes the perp leg, the resolver resolves the pm-AMM market and claims, and funds return to the user's wallet without user action.
+4. On 100% of settled trades, `realized_loss ≤ max_loss`, checked by an invariant job.
+5. An end-to-end devnet script runs 20 simulated trades over 4 events (with gaps up, gaps down and flat outcomes) and passes the invariant.
+
+**Non-goals for v0:** mainnet, real Phoenix routing (we build the adapter and leave it feature-flagged off), local currency, reminders, Solflare-specific features, IPO and macro events.
+
+---
+
+## 2. The event trade, made precise
+
+### 2.1 Inputs
+- `moment_id`: for example, `ORCL-2026Q4-EARN`
+- `side`: `UP` or `DOWN`
+- `max_loss_usd`: the user picks a preset ($10, $25, $50, $100) or a custom amount, capped per §2.5
+
+### 2.2 Legs
+1. **Perp leg.** An isolated subaccount position on the underlying.
+   - `margin = M` (USDC moved into the subaccount)
+   - `notional = N`
+   - `leverage = N / M`, chosen so that the liquidation distance is greater than `k × expected_move`, with default `k = 1.5`.
+   - Because the subaccount holds only `M`, the most the perp leg can lose is `M`. **This is the hard cap.**
+2. **Protection leg.** A pm-AMM market: "Will {TICKER} close the window beyond {gap threshold} against {side}?"
+   - We create one market per moment per direction: `GAP_DOWN_X%` and `GAP_UP_X%`.
+   - An UP trade buys YES on `GAP_DOWN`; a DOWN trade buys YES on `GAP_UP`.
+   - If the stock gaps hard against the user, each YES token pays $1. That refunds part of the lost margin, so the user's *net* loss is below `M`. A hard gap through the liquidation price therefore still nets back a share of the loss.
+
+### 2.3 Max-loss formula (shown before signing)
+```
+max_loss = M + P + fees_est
+  M        = isolated margin
+  P        = protection premium (USDC spent buying YES)
+  fees_est = perp taker fees (open + close) + 2% pm-AMM fee on P + network fees
+```
+The quoting engine (§5.3) solves for `M` and `P` given `max_loss`. The split comes from config, with a default of `P ≈ 15–25%` of `max_loss`. The user sees one number. The worst case is `max_loss`, reached when the perp is fully lost and protection pays $0. If protection pays, the loss is lower.
+
+### 2.4 Payoff shown on the card
+- **"If you're right: up to $X."** This is the perp P&L at `+1 × expected_move` (or `+2σ`, from config) minus `P` and fees. It is labelled "estimate".
+- **"Max loss: $Y."** This is exact.
+
+### 2.5 Risk caps (brand.md §14.4)
+- On devnet, the per-trade `max_loss` is capped at $250 mUSDC and the per-moment open interest is capped in config.
+- The pm-AMM is unaudited, so protection liquidity seeded per market is capped as well.
+
+### 2.6 Lifecycle states
+`QUOTED → SIGNED → OPEN → (LIVE: event window) → CLOSING → SETTLED | FAILED_REFUNDED`
+
+---
+
+## 3. Architecture
+
+```
+                 ┌──────────────── Frontend (Next.js, LAST) ────────────────┐
+                 │ Calendar · Trade sheet · Live screen · Result card      │
+                 └───────────────▲──────────────────────┬──────────────────┘
+                                 │ REST + WS            │ signs tx (wallet-standard)
+┌────────────────────────────────┴──────────────────────▼──────────────────┐
+│ desk-api (Node/TS, Fastify)                                              │
+│  moments · quote · build-trade-tx · positions · results · ws/live        │
+├───────────────┬───────────────────┬──────────────────┬───────────────────┤
+│ PerpVenue     │ ProtectionVenue   │ PriceFeed        │ Store             │
+│  ├ SimAdapter │  └ PmAmmAdapter   │  ├ Pyth (devnet) │  Postgres         │
+│  │ (devnet)   │   (@pm-amm/sdk)   │  └ Phoenix mark  │  (Drizzle)        │
+│  └ RiseAdapter│                   │    (mainnet)     │                   │
+│   (flagged)   │                   │                  │                   │
+├───────────────┴───────────────────┴──────────────────┴───────────────────┤
+│ Workers: market-creator · keeper (close at window end) · resolver ·      │
+│          claimer · invariant-checker · event-calendar sync              │
+└───────────────────────────────────────────────────────────────────────────┘
+On-chain (devnet):
+  desk_perp_sim  (our Anchor program, mUSDC-margined, Pyth-priced, isolated per trade)
+  desk_router    (our Anchor program: records the EventTrade, holds no funds beyond
+                  the trade escrow, enforces max_loss, CPIs into sim + pm-AMM)
+  pm-AMM Predict GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y (external)
+```
+
+### 3.1 Why `desk_router` exists
+- **Atomicity.** One instruction can open the perp leg and buy protection, so they succeed or fail together.
+- **An on-chain max-loss record.** `EventTrade.max_loss` is written before execution, and the router refuses any path whose debit is greater than `max_loss`.
+- **Self-custody.** The positions belong to the user. The user is the authority, and keepers act only through **delegation** limited to close/settle. Phoenix supports this with `buildDelegateTrader` (`newPositionAuthority`), and the sim mirrors it.
+
+### 3.2 Repo layout (monorepo, pnpm + Turborepo)
+```
+desk.sol/
+  brand.md  PRD.md
+  programs/            # Anchor workspace
+    desk_router/
+    desk_perp_sim/
+  packages/
+    sdk/               # @desk/sdk: TS client for router + sim, generated with Codama
+    venues/            # PerpVenue + ProtectionVenue interfaces and adapters
+    quote/             # pure quoting math (unit-tested)
+    shared/            # types, zod schemas, constants (mints, program IDs)
+  services/
+    api/               # Fastify REST + WS
+    workers/           # BullMQ or cron workers
+  apps/
+    web/               # Next.js frontend (Phase F, waits for brand assets)
+  scripts/             # devnet bootstrap, seed, e2e simulation
+  infra/               # docker-compose (postgres, redis), env templates
+```
+
+---
+
+## 4. Tech stack (decided)
+
+| Layer | Choice | Why |
+|---|---|---|
+| Programs | Anchor (latest stable), Rust | pm-AMM is Anchor, and it lets us CPI with its IDL |
+| Program tests | LiteSVM + Anchor tests; Surfpool for mainnet-fork checks later | fast and deterministic |
+| Client generation | Codama, from the Anchor IDLs | typed TS clients |
+| TS chain client | `@solana/kit`, with `@solana/web3-compat` at the boundaries that need `@pm-amm/sdk` (web3.js plus Anchor) | |
+| pm-AMM | `@pm-amm/sdk` (`PmAmmClient.fromProvider`) and the Predict program | |
+| Phoenix (mainnet adapter) | `@ellipsis-labs/rise` and the REST `/v1/ix/*` builders | |
+| Prices | Pyth (pull oracle; equity feeds on devnet) for the sim; Phoenix `/v1/market/{symbol}/mark-price` on mainnet | |
+| API | Node 22, Fastify, zod, Postgres + Drizzle, Redis + BullMQ | |
+| Frontend | Next.js App Router, Tailwind, shadcn/ui, wallet-standard (`@solana/react-hooks` / ConnectorKit) | |
+
+---
+
+## 5. Backend specification
+
+### 5.1 Data model (Postgres)
+- `moments(id, ticker, kind[EARNINGS], event_ts, window_open_ts, window_close_ts, expected_move_bps, rule_text, price_source, status[UPCOMING|OPEN|LIVE|CLOSED|RESOLVED])`
+- `protection_markets(id, moment_id, direction[GAP_UP|GAP_DOWN], threshold_bps, pm_market_pubkey, end_ts, seeded_usdc, resolution[YES|NO|null], resolution_tx, evidence_json)`
+- `event_trades(id, user_pubkey, moment_id, side, max_loss, margin, premium, notional, leverage, router_trade_pda, perp_position_ref, yes_tokens, state, open_tx, close_tx, claim_tx, realized_pnl, created_at, settled_at)`
+- `reference_prices(moment_id, kind[OPEN|CLOSE], price, source, slot, ts)`
+- `audit_log(entity, entity_id, action, payload, tx, ts)`
+
+### 5.2 Interfaces (`packages/venues`)
+```ts
+interface PerpVenue {
+  markets(): Promise<PerpMarket[]>;                     // symbol, maxLeverage, tickSize, isolatedSupported
+  markPrice(symbol: string): Promise<number>;
+  buildOpenIsolated(p: { authority; symbol; side: 'UP'|'DOWN'; marginUsdc: bigint; leverage: number;
+                         delegate: PublicKey }): Promise<Instruction[]>;
+  buildClose(p: { authority; positionRef }): Promise<Instruction[]>;   // reduce-only / full close
+  position(ref): Promise<{ size; entry; mark; unrealizedPnl; margin; liqPrice }>;
+}
+interface ProtectionVenue {
+  createMarket(p: { name; endTs; initialPriceBps; seedUsdc }): Promise<PublicKey>;
+  quoteBuyYes(market, usdcIn: bigint): Promise<{ yesOut: bigint; feeUsdc: bigint }>;
+  buildBuyYes(p: { user; market; usdcIn; minYesOut }): Promise<Instruction[]>; // mint_pair + swap NO→YES
+  resolve(market, side: 'yes'|'no'): Promise<Signature>;
+  buildClaim(p: { user; market }): Promise<Instruction[]>;
+}
+```
+- `SimPerpVenue` targets `desk_perp_sim` (devnet). `RisePerpVenue` targets Phoenix REST:
+  - `POST /v1/ix/place-isolated-market-order` with `authority, symbol, side, quantity|numBaseLots, transferAmount, targetLeverage, isReduceOnly, flightBuilderAuthority, flightFeeCollectorTrader`
+  - the REST route returns `{data, keys, programId}[]`, which we convert to instructions.
+- `PmAmmVenue` follows the documented flow: buying YES is `mint_pair(δ)` plus `swap_yes_no(NoToYes)`. Quotes use the `quoteSwap` helper, which includes the 2% fee, never hand-written math.
+
+### 5.3 Quote engine (`packages/quote`, pure)
+- Inputs: `max_loss`, `side`, `expected_move_bps`, `mark`, `max_leverage`, `maintenance_margin_bps`, protection pool state, fee schedule, and config (`k`, premium share, gap threshold).
+- Steps:
+  1. Compute `P` from the premium share, then the YES tokens (`yesOut`) that `P` buys.
+  2. Compute `M = max_loss − P − fees_est`.
+  3. Leverage `L = min(max_leverage, 1 / (k × move + mm))`.
+  4. `notional = M × L`.
+  5. Compute `upside_est` and `liq_price`.
+- Output: `Quote{ id, max_loss, M, P, L, notional, yesOut, upside_est, liq_price, expires_at (15 s) }`.
+- Property tests:
+  - `M + P + fees ≤ max_loss` for all inputs.
+  - The liquidation distance is greater than `k × move`.
+
+### 5.4 API (`services/api`)
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/moments?week=` | Calendar: moments with expected move, rule and status |
+| GET | `/moments/:id` | Detail, rule text, protection markets, live price |
+| POST | `/quote` | `{moment_id, side, max_loss}` → Quote |
+| POST | `/trades/build` | `{quote_id, user}` → unsigned v0 tx (base64) plus `trade_id` |
+| POST | `/trades/:id/submitted` | `{signature}`: the client reports the tx; the server confirms it |
+| GET | `/trades?user=` | The user's trades, with state |
+| GET | `/trades/:id` | Detail, including the result-card payload |
+| GET | `/trades/:id/card.png` | Shareable result card (OG image; rendered after brand assets) |
+| WS | `/ws` | Channels: `moment:{id}` (price, countdown, status), `trade:{id}` (P&L, state) |
+| GET | `/health`, `/invariants` | Ops |
+
+The server **never signs for the user**. It builds the transaction and the wallet signs it.
+
+### 5.5 Workers
+0. **market-sync** (daily). Mirrors Phoenix's market list and parameters (`/v1/view/exchange/markets`, `/v1/market/{symbol}/stats/latest`) into the database and into `desk_perp_sim` (`init_market` / `update_market`). It also maps each symbol to its Pyth feed ID. A symbol without a Pyth feed is hidden, not faked.
+1. **calendar-sync** (every 6 hours). Pulls earnings dates (date, before or after market, confirmed or estimated) for every synced symbol from an `EarningsProvider` interface. **Every source is free and needs no key:**
+   - **Primary: the Nasdaq public earnings calendar.** `GET https://api.nasdaq.com/api/calendar/earnings?date=YYYY-MM-DD`, called once per day for the next 56 days and filtered to our symbols. It gives the date and whether results come before or after the market. It needs a browser-like User-Agent, it's unofficial, and responses are cached.
+   - **Confirmation: SEC EDGAR**, which is free and official. Call `https://data.sec.gov/submissions/CIK##########.json` per company, with a descriptive User-Agent and at most 10 requests per second. It's used to detect the 8-K earnings filing and confirm that results were released.
+   - **Optional upgrade:** the Alpha Vantage `EARNINGS_CALENDAR` free tier, with a free key and one call per day. It isn't needed for launch.
+   - **Expected move:** computed in-house from free history.
+     - Pyth Benchmarks gives historical prices (`https://benchmarks.pyth.network`) for each symbol's last 8 earnings reactions.
+     - Expected move = the median absolute move from the close before the report to the next open, blended with recent realized volatility.
+     - No implied volatility, because no free source has it. Estimated dates are labelled as estimated in the UI, and trading opens only once a date is confirmed. It then computes the windows:
+   - `open = event − 24h`
+   - `close = next regular session open + 30 min` (this setting is configurable)
+2. **market-creator.** At T−48h, creates the `GAP_UP` and `GAP_DOWN` pm-AMM markets per moment (`createMarket`, `endTs = window_close + buffer`) and seeds liquidity. It stores the pubkeys and publishes the rule text **before** trading opens.
+3. **keeper.** At `window_close`, closes every OPEN perp leg through the delegated authority. It retries with backoff, and the router's `force_close` is permissionless after `window_close + grace`.
+4. **resolver.** Reads `reference_prices` (Pyth on devnet, with slot and timestamp), applies the rule, and calls `resolveMarket(market, yes|no)`. It writes the evidence JSON and links it publicly.
+5. **claimer.** Calls `claim_winnings` for each user's YES tokens through the router. Claims settle to the user's ATA.
+6. **invariant-checker.** For each SETTLED trade, asserts `−realized_pnl ≤ max_loss` and alerts on any breach (brand.md §12 requires 100%).
+7. **sim-oracle-driver (devnet only).** It can replay a scripted "earnings gap" on a sim price feed for demos and e2e tests, so the devnet loop doesn't depend on real earnings timing.
+
+---
+
+## 6. On-chain programs
+
+### 6.1 `desk_perp_sim` (devnet only; mirrors the Phoenix isolated-subaccount semantics)
+- Accounts:
+  - `SimMarket{symbol, oracle, max_leverage, mm_bps, taker_fee_bps}`
+  - `SimPosition{owner, delegate, market, side, size, entry, margin}`, one PDA per trade
+  - `Vault` (mUSDC)
+- Instructions:
+  - `init_market`
+  - `open_isolated(margin, leverage, side)`
+  - `close(reduce_only)`, which only the owner or delegate can call
+  - `liquidate`, which is permissionless when the margin ratio falls below `mm` and pays out **at most `margin`** (the cap)
+  - `set_price_override` (admin, devnet only, for scripted gaps)
+- Price comes from the Pyth pull feed, or from the override when it is set.
+- Counterparty: an LP vault that we seed with mUSDC. Losses are capped at `margin` by construction.
+
+### 6.2 `desk_router`
+- `EventTrade` PDA, seeds `["trade", user, moment_id, nonce]`. Fields: `max_loss, margin, premium, side, perp_position, pm_market, yes_amount, state, window_close`.
+- `Config` PDA: admin, keeper authority, resolver authority, caps, and the allowed programs (sim or Phoenix, plus pm-AMM).
+- Instructions:
+  - `open_event_trade(args)`: checks `margin + premium + fee_buffer ≤ max_loss` and the caps. It CPIs `sim.open_isolated` with `delegate = router PDA`, then CPIs pm-AMM `mint_pair` + `swap_yes_no(NoToYes, min_out)`. YES tokens go to the user's ATA. It records everything and emits `TradeOpened`.
+  - `close_event_trade()`: callable by the keeper or the user. It closes the perp leg and returns the margin plus P&L to the user.
+  - `force_close()`: permissionless after `window_close + grace`.
+  - `claim_protection()`: CPIs `claim_winnings` and sends the proceeds to the user.
+  - `mark_settled()`: called after both legs are done, and emits `TradeSettled{realized}`.
+- Security:
+  - Checked math everywhere.
+  - Program IDs are pinned in `Config`.
+  - No arbitrary CPI targets.
+  - The router never holds funds after the instruction returns.
+
+### 6.3 Mainnet path (adapter only, not deployed in v0)
+- On mainnet, `open` composes Phoenix instructions from the REST builders: register isolated subaccount, then deposit, then transfer collateral, then the isolated market order with `flightBuilderAuthority`. Delegation uses `buildDelegateTrader`. These instructions run alongside the pm-AMM instructions in the same v0 transaction. Phoenix can't take a CPI from the router without its `cpi` feature, so the router records the trade and a **pre/post balance check** enforces the cap.
+- Flight builder registration happens at `flight.phoenix.trade`, and the fee is set in bps at registration. Open items: the maximum bps, and the TS client field for builder authority.
+
+### 6.4 Transaction-size plan
+- Use a v0 transaction with an address lookup table per moment, which holds the market, mints, pools, vaults and programs. The market-creator worker creates the ALT.
+- If the transaction still exceeds 1232 bytes, split it in two: the perp leg first, then protection with `min_out`. If the second fails, the keeper unwinds the first. On devnet this case is a measured fallback, not the design.
+
+---
+
+## 7. Build plan, step by step
+
+Each step ends with a **check** that must pass before the next step starts. Backend comes first. The frontend is Phase F, and it is blocked until brand assets arrive.
+
+### Phase A: Foundations (days 1–2)
+- **A1.** Init the monorepo (pnpm, Turborepo, TS strict, ESLint, Prettier), `infra/docker-compose.yml` (Postgres 16, Redis 7) and `.env.example` with `RPC_URL=https://api.devnet.solana.com`, the program IDs, `MUSDC_MINT` and `PMAMM_PROGRAM_ID`.
+  - **Check:** `pnpm build` passes and `docker compose up` is healthy.
+- **A2.** `packages/shared`: constants, zod schemas for Moment, Quote and EventTrade, and the glossary types (from brand.md §15).
+- **A3.** Devnet keypairs: admin, keeper, resolver and LP. Write a `scripts/fund.ts` that airdrops SOL and calls the mUSDC faucet (once per hour per wallet; plan for it).
+  - **Check:** every key holds at least 2 SOL and at least 1,000 mUSDC.
+
+### Phase B: Protection venue (pm-AMM) integration (days 2–4)
+- **B1.** Install `@pm-amm/sdk`. Read the Predict IDL and the SDK README (the npm page returned 403, so fetch the package itself and check its exports). Pin the version.
+- **B2.** `PmAmmVenue`: `createMarket`, `quoteBuyYes`, `buildBuyYes`, `resolve` and `buildClaim`.
+  - **Check:** `scripts/pm-smoke.ts` creates a 10-minute market, buys YES, waits, resolves YES and claims on devnet. The balances reconcile to the 2% fee.
+- **B3.** Measure the price impact and fee for premiums from $5 to $50 at seed sizes from $500 to $5,000. Save the results as `docs/pm-liquidity.md`, which answers brand.md §16.3.
+
+### Phase C: Perp venue (days 4–8)
+- **C1.** `desk_perp_sim` Anchor program (§6.1), with Pyth pull integration and a price override.
+  - **Check (LiteSVM):** open, close and liquidation tests. Fuzz/property test: the loss is never greater than the margin.
+- **C2.** Deploy to devnet and let market-sync initialise **every** Phoenix equity and ETF market, with each Pyth feed ID mapped. Seed the LP vault so it can cover the configured open-interest cap across all markets.
+  - **Check:** the number of sim markets equals the number of Phoenix equity and ETF markets that have a Pyth feed, and every market has a fresh price (under 60 s old).
+- **C3.** `SimPerpVenue` adapter.
+  - **Check:** the smoke script opens a 10× UP position, moves the override by ±5%, closes it, and the P&L is correct.
+- **C4.** `RisePerpVenue` adapter behind `PERP_VENUE=rise`. It uses read-only calls only: markets, mark price, and building the isolated-order instructions against mainnet. It does not send them. A unit test asserts the response is mapped to instructions correctly.
+
+### Phase D: Router + quote engine (days 8–12)
+- **D1.** `packages/quote` (§5.3), with property tests.
+- **D2.** `desk_router` (§6.2): CPI into the sim and pm-AMM.
+  - **Check (LiteSVM, with the pm-AMM program loaded from a devnet dump):**
+    - Open is atomic: if the pm-AMM leg fails, the whole transaction reverts.
+    - A cap violation is rejected.
+    - Only the delegate can close.
+    - `force_close` after grace works.
+- **D3.** Deploy the router to devnet and set Config (caps and allowed programs). Generate the TS clients with Codama into `packages/sdk`.
+- **D4.** ALT creation per moment, plus a tx-size measurement.
+  - **Check:** the open transaction is at most 1232 bytes with the ALT. Record the result.
+
+### Phase E: Services (days 12–17)
+- **E1.** DB schema and migrations (Drizzle). Run market-sync and calendar-sync against the live providers, with no seed data.
+  - **Check:** every earnings event in the next 8 weeks for every synced symbol is present, and each one is marked confirmed or estimated.
+- **E2.** API endpoints (§5.4), plus WS live price and P&L (from Pyth/sim on devnet).
+- **E3.** Workers: calendar-sync, market-creator, keeper, resolver (with the evidence JSON), claimer, invariant-checker and sim-oracle-driver.
+- **E4.** Production ops:
+  - Environments: staging and prod, with separate program deployments, databases and keys.
+  - CI/CD: GitHub Actions for build, program tests and migrations.
+  - Keys: secrets manager; keeper and resolver keys are never in the repo.
+  - Monitoring: Sentry, structured logs, uptime checks, and alerting on PagerDuty or Telegram for invariant breaches, keeper lag and stale prices.
+  - Data: daily Postgres backups.
+  - Status: a public status page and a public resolver log page.
+- **E5.** Backend e2e: `scripts/e2e-devnet.ts`.
+  1. Create 4 short moments (15-minute windows).
+  2. Have 5 test wallets take 20 trades.
+  3. Script a gap up, a gap down, a flat outcome, and one move large enough to liquidate.
+  4. Let the workers settle everything.
+  - **Check:** all trades reach SETTLED, the invariant holds 100%, and every pm market is resolved with evidence. **This is the backend exit gate.**
+- **E6.** Write an API contract doc (OpenAPI, generated from the zod schemas) for the frontend.
+
+### Phase F: Frontend (days 17–23). ⛔ Blocked until brand assets are delivered
+**Gate:** the work doesn't start until `/brand-assets/` contains:
+- the wordmark (SVG, with the dot in Signal), the symbol mark and the favicon set;
+- the final color tokens (brand.md §9: Night Desk `#0B0D10`, Graphite, Slate, Paper, Ash, Signal `#C6F432`, Rise, Fall, Moment);
+- the font files or licenses (Inter Tight or Geist; JetBrains Mono or Geist Mono; Inter);
+- an OG and result-card template, plus any screen mockups.
+
+Until the gate opens, keep frontend work to a typed API client generated from OpenAPI (in `packages/sdk`). No UI.
+
+- **F1.** `apps/web` scaffold:
+  - Next.js, Tailwind, and shadcn tokens mapped to the brand colors (dark default; light mode per §9).
+  - Every money number is set in the mono face with tabular figures.
+- **F2.** Wallet connect (wallet-standard: Phantom, Solflare, Backpack).
+  - The test network is shown as one small "Test network" chip in the header.
+  - Funding is an "Add funds" flow that calls the mUSDC faucet behind the scenes, so it looks like a product deposit step, not a dev tool.
+- **F3.** **This week's moments** (home, which is the calendar): moment cards with the countdown, the expected move and a "Rule" disclosure. Empty-state copy comes from brand.md §8.
+- **F4.** **Trade sheet:**
+  - Up/Down, max-loss presets, the live quote (refreshed when it expires), and "If you're right: up to $X".
+  - The button reads "Take the trade · Max loss $50" (Signal is reserved for the max-loss number and the button).
+  - Confirm copy follows brand.md §8, then the wallet signature, then `/trades/:id/submitted`.
+- **F5.** **Live screen:** WS price, P&L, state timeline (OPEN, LIVE, CLOSING, SETTLED) and the reveal moment.
+- **F6.** **Result card and next moment:** win and loss copy from brand.md §8, a share image (`/trades/:id/card.png`), then a "Micron reports Tuesday" CTA.
+- **F7.** **Positions/history** and the error state ("That didn't go through. Nothing was charged.").
+- **F8.** Copy pass against the brand.md word list: no "bet", "option", "margin", "liquidation" or "insurance" in the UI, and no emojis.
+- **F9.** Wire everything to the devnet API and deploy (Vercel for web; Railway or Fly for the API and workers).
+  - Testing note: per the project owner's standing instruction, no automated frontend or e2e browser tests are run. The owner verifies the UI manually.
+
+### Phase G: Devnet launch (days 23–25)
+- **G1.** Go live on the real earnings calendar across all markets with real Pyth prices. Every earnings event that week is tradable from day one.
+- **G2.** Onboard 10–50 testers (brand.md §11 target: 50 through the full loop). Track the North Star: event trades settled per week.
+- **G3.** Write a post-mortem. Answer the open questions (§9) and decide between the mainnet Rise integration and the audit path.
+
+---
+
+## 8. Risks & mitigations
+| Risk | Mitigation |
+|---|---|
+| No Phoenix devnet, so the sim may diverge from real Phoenix behaviour | The sim mirrors the Rise isolated-subaccount semantics. The Rise adapter is built and tested read-only. Run a mainnet-fork test with Surfpool and `phoenix-rise-litesvm-test` before mainnet. |
+| The pm-AMM is unaudited, has a single upgrade key and is the same program on mainnet | Size caps, an upgrade-authority watcher (alert if it changes), and a public disclosure |
+| Manual resolution erodes trust | The rule is published before trading, the evidence JSON includes Pyth slot data, and there is a public resolver log |
+| The pm-AMM market lacks liquidity, so the premium buys too few tokens | Seed from treasury, cap premium by pool depth, and show the YES amount in "details" |
+| A Pyth equity feed is missing or stale | Hide the symbol; pause trading on a moment if its price is more than 60 s old. The override is never used in prod. |
+| Nasdaq's unofficial endpoint changes or blocks us | Cache aggressively and run a schema check with an alert. SEC EDGAR and the company's own investor-relations dates are the fallback. Open trading only on confirmed dates. An admin can override a date, with the change logged. |
+| Tx size | ALT per moment, plus the 2-transaction fallback with unwind |
+| Regulatory | Geo-block the US, UK and Canada at the API (IP plus a self-attestation checkbox). No "option" wording. Phoenix is also not available in the US. |
+
+## 9. Open questions (updated from brand.md §16)
+1. Flight: the maximum builder fee in bps, the program ID, and the TS client config field. The docs don't state them; ask the Phoenix team.
+2. ~~Which names are isolated-margin.~~ Resolved: isolation comes from subaccounts on any market. Confirm with Phoenix whether delegated close through `buildDelegateTrader` covers isolated subaccounts.
+3. Whether Phoenix accepts CPI from a router on mainnet (the `cpi` feature exists in the crate), or whether we compose at the transaction level.
+4. How much we seed per protection market (answered in B3).
+5. Confirmed earnings dates for Oracle and Micron.
+6. Pyth equity feed availability on devnet.
+7. The desk.sol SNS name, domain and handle.
+
+## 10. Sources (read 2026-12-03)
+- Phoenix docs index: https://docs.phoenix.trade/llms.txt
+- Rise SDK: https://docs.phoenix.trade/sdk/rise.md · Orders: /sdk/orders.md · Accounts and subaccounts: /sdk/accounts.md · Collateral: /sdk/collateral.md
+- Isolated market order REST: https://docs.phoenix.trade/api/trader/build-isolated-market-order-transaction.md
+- WebSocket: https://docs.phoenix.trade/api/websocket.md · Builder codes (Flight): https://docs.phoenix.trade/builder-codes.md
+- Market specs: https://docs.phoenix.trade/phoenix/real-world-assets/market-specs
+- phoenix-rise crate: https://docs.rs/crate/phoenix-rise/latest
+- pm-AMM Predict: https://predict-pm-amm.dev/ · devnet kit: https://predict-pm-amm.dev/hackathon.md
+- pm-AMM (Mattdgn, alternative): https://github.com/Mattdgn/pm-amm
