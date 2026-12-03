@@ -174,7 +174,7 @@ interface PerpVenue {
 interface ProtectionVenue {
   createMarket(p: { name; endTs; initialPriceBps; seedUsdc }): Promise<PublicKey>;
   quoteBuyYes(market, usdcIn: bigint): Promise<{ yesOut: bigint; feeUsdc: bigint }>;
-  buildBuyYes(p: { user; market; usdcIn; minYesOut }): Promise<Instruction[]>; // mint_pair + swap NO→YES
+  buildBuyYes(p: { user; market; usdcIn; minYesOut }): Promise<Instruction[]>; // one swap(usdcToYes)
   resolve(market, side: 'yes'|'no'): Promise<Signature>;
   buildClaim(p: { user; market }): Promise<Instruction[]>;
 }
@@ -182,7 +182,7 @@ interface ProtectionVenue {
 - `SimPerpVenue` targets `desk_perp_sim` (devnet). `RisePerpVenue` targets Phoenix REST:
   - `POST /v1/ix/place-isolated-market-order` with `authority, symbol, side, quantity|numBaseLots, transferAmount, targetLeverage, isReduceOnly, flightBuilderAuthority, flightFeeCollectorTrader`
   - the REST route returns `{data, keys, programId}[]`, which we convert to instructions.
-- `PmAmmVenue` follows the documented flow: buying YES is `mint_pair(δ)` plus `swap_yes_no(NoToYes)`. Quotes use the `quoteSwap` helper, which includes the 2% fee, never hand-written math.
+- `PmAmmVenue` follows the program as deployed (checked 2026-12-04 against `@pm-amm/sdk@0.2.0`): there is no `mint_pair` or `swap_yes_no`. Buying YES is one `swap(usdcToYes, amount_in, min_output)` instruction, which needs the user's YES and NO ATAs plus the protocol-DAO and creator collateral ATAs (the fee lands there). The swap alone uses about 370k CU, so it runs with a 1.4M CU limit. Quotes use the vendored `quoteSwap` helper (`packages/venues/src/pmamm-quote.ts`), which accrues to `now` and includes the 2% fee, never hand-written math.
 
 ### 5.3 Quote engine (`packages/quote`, pure)
 - Inputs: `max_loss`, `side`, `expected_move_bps`, `mark`, `max_leverage`, `maintenance_margin_bps`, protection pool state, fee schedule, and config (`k`, premium share, gap threshold).
@@ -254,7 +254,7 @@ The server **never signs for the user**. It builds the transaction and the walle
 - `EventTrade` PDA, seeds `["trade", user, moment_id, nonce]`. Fields: `max_loss, margin, premium, side, perp_position, pm_market, yes_amount, state, window_close`.
 - `Config` PDA: admin, keeper authority, resolver authority, caps, and the allowed programs (sim or Phoenix, plus pm-AMM).
 - Instructions:
-  - `open_event_trade(args)`: checks `margin + premium + fee_buffer ≤ max_loss` and the caps. It CPIs `sim.open_isolated` with `delegate = router PDA`, then CPIs pm-AMM `mint_pair` + `swap_yes_no(NoToYes, min_out)`. YES tokens go to the user's ATA. It records everything and emits `TradeOpened`.
+  - `open_event_trade(args)`: checks `margin + premium + fee_buffer ≤ max_loss` and the caps. It CPIs `sim.open_isolated` with `delegate = router PDA`, then CPIs pm-AMM `swap(usdcToYes, premium, min_out)`. The swap alone uses about 370k CU, which counts against the 1.4M CU transaction limit. YES tokens go to the user's ATA. It records everything and emits `TradeOpened`.
   - `close_event_trade()`: callable by the keeper or the user. It closes the perp leg and returns the margin plus P&L to the user.
   - `force_close()`: permissionless after `window_close + grace`.
   - `claim_protection()`: CPIs `claim_winnings` and sends the proceeds to the user.

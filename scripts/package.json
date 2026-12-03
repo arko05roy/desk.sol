@@ -3,10 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "typecheck": "tsc --noEmit" },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
+    "@anchor-lang/core": "^1.2.2",
     "@desk/shared": "workspace:*",
+    "@desk/venues": "workspace:*",
+    "@pm-amm/sdk": "0.2.0",
     "@solana/kit": "^5.0.0",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
     "dotenv": "^17.2.0"
   }
 }
