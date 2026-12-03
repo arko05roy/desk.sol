@@ -14,7 +14,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "sync:idl": "cp ../../target/idl/desk_perp_sim.json src/idl/ && cp ../../target/types/desk_perp_sim.ts src/idl/"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",

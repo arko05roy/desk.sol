@@ -14,6 +14,8 @@ The docs were read on 2026-12-03. Four findings change the plan written in `bran
 | R1 | **Phoenix (Rise) has no devnet.** The API is `https://perp-api.phoenix.trade`, the RPC in its examples is mainnet, and the docs never mention devnet or testnet. The only local option is the `phoenix-rise-litesvm-test` crate. | docs.phoenix.trade/sdk/rise.md | On devnet we can't route to real Phoenix. We build a **Perp Venue adapter**: a devnet **mock perp program** (`desk_perp_sim`) behind the same interface as the mainnet Rise adapter. |
 | R2 | **NVDA and AAPL are Cross margin, not Isolated.** The spec table lists NVDA 20× (Cross), AAPL 20× (Cross), ORCL 10×, MU 15×, and SPCX 15× (Cross). Isolated-only markets are GOLD, SILVER, COPPER, WTIOIL and the pre-IPO ANTHROPIC market. Rise still supports isolated **subaccounts** (index ≥1, max 1 position) on any market, through `place-isolated-market-order`. | docs.phoenix.trade/phoenix/real-world-assets/market-specs, /sdk/accounts.md | Correct brand.md §4 and §16.2. We isolate through **subaccounts**, not through isolated-only markets. Each event trade gets its own subaccount, so its max loss is bounded by the collateral transferred into it. |
 | R3 | **There are two pm-AMM deployments.** Predict (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, same ID on devnet and mainnet, 2% fee on the USDC leg split 50/50 with the creator, TS SDK `@pm-amm/sdk`) and Mattdgn (`8V872cTK…MZNj`, 0% fees). | predict-pm-amm.dev, predict-pm-amm.dev/hackathon.md, github.com/Mattdgn/pm-amm | Use **Predict**. It is the one with the creator fee from our business model. |
+| R5 | **Pyth Hermes needs a paid API key.** Since the Pyth Core upgrade on 2026-08-26, every Hermes price endpoint returns 401 without a key (free trial, then paid). Listing feeds is still keyless. | docs.pyth.network/pro/pyth-core-upgrade, checked 2026-12-04 | Breaks the "free, keyless" rule. **Decided 2026-12-04:** the sim is priced by a **price relay** that posts Phoenix mainnet mark prices on-chain, signed by an oracle key (§5.5, §6.1). The program keeps a Pyth path for later. |
+| R6 | **Devnet only accepts SBPF v3 programs.** SIMD-0500 ("Disable deployment of SBPF v0, v1 and v2") went live on devnet in epoch 1224. Agave 3.x CLIs don't know the gate and reject v3 builds client-side. | `solana feature status` with CLI 4.4.2 | Build and deploy with Agave 4.4.2 (`solana_version` pinned in `Anchor.toml`), SBPF v3. Close leftover buffers after any failed deploy. |
 | R4 | **The pm-AMM has no oracle, an unaudited program and a single upgrade key.** The market creator resolves each market after `endTs`, and markets must last at least 300 s. | predict-pm-amm.dev §7 | We run a **resolver service** that applies the published rule and publishes evidence (brand.md §14.3). We also cap trade size. |
 
 Devnet collateral: Predict's mock USDC `mUSDC` (`3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, 6 decimals). Its faucet is `POST https://pm-amm-devnet.vercel.app/api/faucet {"wallet":…}` and gives 1,000 mUSDC once per hour. **On devnet both legs settle in mUSDC.**
@@ -25,9 +27,9 @@ Devnet collateral: Predict's mock USDC `mUSDC` (`3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPc
 **Goal:** a user with a devnet wallet can go through the whole loop (calendar → take an event trade → watch live → auto-settle → result card) with real on-chain transactions, and the max loss holds exactly.
 
 **Production-grade from day 1.** Devnet is a settlement network, not a demo. The product ships with:
-- **The full Phoenix market universe:** every equity and ETF perp Phoenix lists, which is 43 equities plus QQQ, SPY and TLT at the time of writing. `desk_perp_sim` mirrors them with the same symbols, maximum leverage and margin parameters. Markets are loaded from Phoenix `GET /v1/view/exchange/markets` and re-synced every day, never hard-coded.
+- **The full Phoenix market universe:** every equity and ETF perp Phoenix lists, which is 52 equity and ETF markets as of 2026-12-04. `desk_perp_sim` mirrors them with the same symbols, maximum leverage and margin parameters. Markets are loaded from Phoenix `GET /v1/view/exchange/markets` and re-synced every day, never hard-coded.
 - **A real earnings calendar:** the next 8 weeks of earnings dates for all of those names, pulled automatically from free, keyless sources (see calendar-sync in §5.5). No hand-seeded or fake events, and no paid data.
-- **Real prices:** Pyth Hermes for every listed equity, posted on devnet through the Pyth receiver. A scripted price replay exists only in the e2e test environment, never in the user-facing deployment.
+- **Real prices:** the Phoenix mainnet mark price for every listed market, relayed on-chain to the devnet sim (R5). It is the same price the real venue uses, 24/7, including the after-hours moves earnings cause. A scripted price replay exists only in the e2e test environment, never in the user-facing deployment.
 - **A production stack:** a real domain, TLS, uptime monitoring, error tracking, alerting, CI/CD, database backups, and staging and prod environments. The devnet status appears as one discreet "Test network" chip, not banners all over the app.
 
 **Done when:**
@@ -93,7 +95,7 @@ The quoting engine (§5.3) solves for `M` and `P` given `max_loss`. The split co
 │  moments · quote · build-trade-tx · positions · results · ws/live        │
 ├───────────────┬───────────────────┬──────────────────┬───────────────────┤
 │ PerpVenue     │ ProtectionVenue   │ PriceFeed        │ Store             │
-│  ├ SimAdapter │  └ PmAmmAdapter   │  ├ Pyth (devnet) │  Postgres         │
+│  ├ SimAdapter │  └ PmAmmAdapter   │  ├ Phoenix relay │  Postgres         │
 │  │ (devnet)   │   (@pm-amm/sdk)   │  └ Phoenix mark  │  (Drizzle)        │
 │  └ RiseAdapter│                   │    (mainnet)     │                   │
 │   (flagged)   │                   │                  │                   │
@@ -102,7 +104,7 @@ The quoting engine (§5.3) solves for `M` and `P` given `max_loss`. The split co
 │          claimer · invariant-checker · event-calendar sync              │
 └───────────────────────────────────────────────────────────────────────────┘
 On-chain (devnet):
-  desk_perp_sim  (our Anchor program, mUSDC-margined, Pyth-priced, isolated per trade)
+  desk_perp_sim  (our Anchor program, mUSDC-margined, relay-priced, isolated per trade)
   desk_router    (our Anchor program: records the EventTrade, holds no funds beyond
                   the trade escrow, enforces max_loss, CPIs into sim + pm-AMM)
   pm-AMM Predict GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y (external)
@@ -146,7 +148,7 @@ desk.sol/
 | TS chain client | `@solana/kit`, with `@solana/web3-compat` at the boundaries that need `@pm-amm/sdk` (web3.js plus Anchor) | |
 | pm-AMM | `@pm-amm/sdk` (`PmAmmClient.fromProvider`) and the Predict program | |
 | Phoenix (mainnet adapter) | `@ellipsis-labs/rise` and the REST `/v1/ix/*` builders | |
-| Prices | Pyth (pull oracle; equity feeds on devnet) for the sim; Phoenix `/v1/market/{symbol}/mark-price` on mainnet | |
+| Prices | Phoenix mainnet mark price (`/v1/markets/stats/latest`), relayed on-chain by price-relay for the devnet sim; Pyth pull path kept for when a key exists (R5) | |
 | API | Node 22, Fastify, zod, Postgres + Drizzle, Redis + BullMQ | |
 | Frontend | Next.js App Router, Tailwind, shadcn/ui, wallet-standard (`@solana/react-hooks` / ConnectorKit) | |
 
@@ -214,7 +216,7 @@ interface ProtectionVenue {
 The server **never signs for the user**. It builds the transaction and the wallet signs it.
 
 ### 5.5 Workers
-0. **market-sync** (daily). Mirrors Phoenix's market list and parameters (`/v1/view/exchange/markets`, `/v1/market/{symbol}/stats/latest`) into the database and into `desk_perp_sim` (`init_market` / `update_market`). It also maps each symbol to its Pyth feed ID. A symbol without a Pyth feed is hidden, not faked.
+0. **market-sync** (daily). Mirrors Phoenix's market list and parameters (`/v1/view/exchange/markets`, `/v1/market/{symbol}/stats/latest`) into the database and into `desk_perp_sim` (`init_market` / `update_market`). Mapping: max leverage = first leverage tier; maintenance (bps of notional) = `maintenanceBps / maxLeverage`; taker fee rounded up to whole bps. It also maps each symbol to its Pyth feed ID. A symbol without a Pyth feed is hidden, not faked.
 1. **calendar-sync** (every 6 hours). Pulls earnings dates (date, before or after market, confirmed or estimated) for every synced symbol from an `EarningsProvider` interface. **Every source is free and needs no key:**
    - **Primary: the Nasdaq public earnings calendar.** `GET https://api.nasdaq.com/api/calendar/earnings?date=YYYY-MM-DD`, called once per day for the next 56 days and filtered to our symbols. It gives the date and whether results come before or after the market. It needs a browser-like User-Agent, it's unofficial, and responses are cached.
    - **Confirmation: SEC EDGAR**, which is free and official. Call `https://data.sec.gov/submissions/CIK##########.json` per company, with a descriptive User-Agent and at most 10 requests per second. It's used to detect the 8-K earnings filing and confirm that results were released.
@@ -227,10 +229,11 @@ The server **never signs for the user**. It builds the transaction and the walle
    - `close = next regular session open + 30 min` (this setting is configurable)
 2. **market-creator.** At T−48h, creates the `GAP_UP` and `GAP_DOWN` pm-AMM markets per moment (`createMarket`, `endTs = window_close + buffer`) and seeds liquidity. It stores the pubkeys and publishes the rule text **before** trading opens.
 3. **keeper.** At `window_close`, closes every OPEN perp leg through the delegated authority. It retries with backoff, and the router's `force_close` is permissionless after `window_close + grace`.
-4. **resolver.** Reads `reference_prices` (Pyth on devnet, with slot and timestamp), applies the rule, and calls `resolveMarket(market, yes|no)`. It writes the evidence JSON and links it publicly.
+4. **resolver.** Reads `reference_prices` (the relayed Phoenix price on devnet, with its Phoenix timestamp and mainnet slot), applies the rule, and calls `resolveMarket(market, yes|no)`. It writes the evidence JSON and links it publicly.
 5. **claimer.** Calls `claim_winnings` for each user's YES tokens through the router. Claims settle to the user's ATA.
 6. **invariant-checker.** For each SETTLED trade, asserts `−realized_pnl ≤ max_loss` and alerts on any breach (brand.md §12 requires 100%).
 7. **sim-oracle-driver (devnet only).** It can replay a scripted "earnings gap" on a sim price feed for demos and e2e tests, so the devnet loop doesn't depend on real earnings timing.
+8. **price-relay (devnet).** Every 20 s, posts the Phoenix mark price of each active sim market with `post_prices`, 15 markets per transaction, signed by the `oracle` key. A price older than 60 s pauses the market on-chain. Costs about 0.04 SOL a day.
 
 ---
 
@@ -247,7 +250,7 @@ The server **never signs for the user**. It builds the transaction and the walle
   - `close(reduce_only)`, which only the owner or delegate can call
   - `liquidate`, which is permissionless when the margin ratio falls below `mm` and pays out **at most `margin`** (the cap)
   - `set_price_override` (admin, devnet only, for scripted gaps)
-- Price comes from the Pyth pull feed, or from the override when it is set.
+- Price, in order: the override when set (devnet only, impossible on a config initialised with `allow_override = false`); else the market's `price_source`: the relayed price posted by `config.oracle_authority` with `post_prices`, or a Pyth pull `PriceUpdateV2` account. Both expire after 60 s.
 - Counterparty: an LP vault that we seed with mUSDC. Losses are capped at `margin` by construction.
 
 ### 6.2 `desk_router`
@@ -293,10 +296,10 @@ Each step ends with a **check** that must pass before the next step starts. Back
 - **B3.** Measure the price impact and fee for premiums from $5 to $50 at seed sizes from $500 to $5,000. Save the results as `docs/pm-liquidity.md`, which answers brand.md §16.3.
 
 ### Phase C: Perp venue (days 4–8)
-- **C1.** `desk_perp_sim` Anchor program (§6.1), with Pyth pull integration and a price override.
+- **C1.** `desk_perp_sim` Anchor program (§6.1), with the price relay, Pyth pull integration and a price override.
   - **Check (LiteSVM):** open, close and liquidation tests. Fuzz/property test: the loss is never greater than the margin.
-- **C2.** Deploy to devnet and let market-sync initialise **every** Phoenix equity and ETF market, with each Pyth feed ID mapped. Seed the LP vault so it can cover the configured open-interest cap across all markets.
-  - **Check:** the number of sim markets equals the number of Phoenix equity and ETF markets that have a Pyth feed, and every market has a fresh price (under 60 s old).
+- **C2.** Deploy to devnet and let market-sync initialise **every** Phoenix equity and ETF market that has a live Phoenix price, and run price-relay. Seed the LP vault so it can cover the configured open-interest cap across all markets.
+  - **Check (`scripts/sim-check.ts`):** the number of sim markets equals the number of Phoenix equity and ETF markets with a live price, every market has a fresh price (under 60 s old), and every price is within 1% of Phoenix's current mark.
 - **C3.** `SimPerpVenue` adapter.
   - **Check:** the smoke script opens a 10× UP position, moves the override by ±5%, closes it, and the P&L is correct.
 - **C4.** `RisePerpVenue` adapter behind `PERP_VENUE=rise`. It uses read-only calls only: markets, mark price, and building the isolated-order instructions against mainnet. It does not send them. A unit test asserts the response is mapped to instructions correctly.
@@ -316,7 +319,7 @@ Each step ends with a **check** that must pass before the next step starts. Back
 ### Phase E: Services (days 12–17)
 - **E1.** DB schema and migrations (Drizzle). Run market-sync and calendar-sync against the live providers, with no seed data.
   - **Check:** every earnings event in the next 8 weeks for every synced symbol is present, and each one is marked confirmed or estimated.
-- **E2.** API endpoints (§5.4), plus WS live price and P&L (from Pyth/sim on devnet).
+- **E2.** API endpoints (§5.4), plus WS live price and P&L (from the relayed price on devnet).
 - **E3.** Workers: calendar-sync, market-creator, keeper, resolver (with the evidence JSON), claimer, invariant-checker and sim-oracle-driver.
 - **E4.** Production ops:
   - Environments: staging and prod, with separate program deployments, databases and keys.
@@ -361,7 +364,7 @@ Until the gate opens, keep frontend work to a typed API client generated from Op
   - Testing note: per the project owner's standing instruction, no automated frontend or e2e browser tests are run. The owner verifies the UI manually.
 
 ### Phase G: Devnet launch (days 23–25)
-- **G1.** Go live on the real earnings calendar across all markets with real Pyth prices. Every earnings event that week is tradable from day one.
+- **G1.** Go live on the real earnings calendar across all markets with real relayed Phoenix prices. Every earnings event that week is tradable from day one.
 - **G2.** Onboard 10–50 testers (brand.md §11 target: 50 through the full loop). Track the North Star: event trades settled per week.
 - **G3.** Write a post-mortem. Answer the open questions (§9) and decide between the mainnet Rise integration and the audit path.
 
@@ -372,9 +375,10 @@ Until the gate opens, keep frontend work to a typed API client generated from Op
 |---|---|
 | No Phoenix devnet, so the sim may diverge from real Phoenix behaviour | The sim mirrors the Rise isolated-subaccount semantics. The Rise adapter is built and tested read-only. Run a mainnet-fork test with Surfpool and `phoenix-rise-litesvm-test` before mainnet. |
 | The pm-AMM is unaudited, has a single upgrade key and is the same program on mainnet | Size caps, an upgrade-authority watcher (alert if it changes), and a public disclosure |
-| Manual resolution erodes trust | The rule is published before trading, the evidence JSON includes Pyth slot data, and there is a public resolver log |
+| Manual resolution erodes trust | The rule is published before trading, the evidence JSON includes the Phoenix timestamp and mainnet slot of the reference price, and there is a public resolver log |
 | The pm-AMM market lacks liquidity, so the premium buys too few tokens | Seed from treasury, cap premium by pool depth, and show the YES amount in "details" |
-| A Pyth equity feed is missing or stale | Hide the symbol; pause trading on a moment if its price is more than 60 s old. The override is never used in prod. |
+| A relayed price is missing or stale (relayer down, Phoenix API down) | The program refuses prices older than 60 s, so trading pauses on its own. Hide symbols without a live Phoenix price. Alert on relayer lag. The override is never used in prod. |
+| The relayer key is trusted (no Pyth signatures) | Separate `oracle` key that can only post prices; publish times must increase; evidence (Phoenix timestamp, mainnet slot) is on-chain and checkable against Phoenix. Move to Pyth (R5) when a key is funded. |
 | Nasdaq's unofficial endpoint changes or blocks us | Cache aggressively and run a schema check with an alert. SEC EDGAR and the company's own investor-relations dates are the fallback. Open trading only on confirmed dates. An admin can override a date, with the change logged. |
 | Tx size | ALT per moment, plus the 2-transaction fallback with unwind |
 | Regulatory | Geo-block the US, UK and Canada at the API (IP plus a self-attestation checkbox). No "option" wording. Phoenix is also not available in the US. |
@@ -385,7 +389,7 @@ Until the gate opens, keep frontend work to a typed API client generated from Op
 3. Whether Phoenix accepts CPI from a router on mainnet (the `cpi` feature exists in the crate), or whether we compose at the transaction level.
 4. How much we seed per protection market (answered in B3).
 5. Confirmed earnings dates for Oracle and Micron.
-6. Pyth equity feed availability on devnet.
+6. ~~Pyth equity feed availability on devnet.~~ Superseded by R5: Hermes needs a key; prices come from the Phoenix relay.
 7. The desk.sol SNS name, domain and handle.
 
 ## 10. Sources (read 2026-12-03)

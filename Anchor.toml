@@ -1,0 +1,22 @@
+[toolchain]
+anchor_version = "1.2.0"
+solana_version = "4.4.2"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+desk_perp_sim = "FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba"
+
+[programs.localnet]
+desk_perp_sim = "FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba"
+
+[provider]
+cluster = "devnet"
+wallet = "~/Desktop/desk.sol/keys/admin.json"
+
+[scripts]
+test = "cargo test -p desk_perp_sim"
+
+[hooks]

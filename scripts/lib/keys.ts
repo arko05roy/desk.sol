@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { createKeyPairSignerFromBytes, type KeyPairSigner } from "@solana/kit";
 
 /** Service roles that need a devnet keypair (PRD A3). */
-export const ROLES = ["admin", "keeper", "resolver", "lp"] as const;
+export const ROLES = ["admin", "keeper", "resolver", "lp", "oracle"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const keysDir = () => resolve(process.env.KEYS_DIR ?? join(import.meta.dirname, "..", "..", "keys"));

@@ -22,6 +22,12 @@ export interface PerpPosition {
   liqPrice: number;
 }
 
+export interface OpenIsolatedResult {
+  ixs: TransactionInstruction[];
+  /** Venue-specific handle for the new position (sim: position PDA). */
+  positionRef: string;
+}
+
 export interface PerpVenue {
   markets(): Promise<PerpMarket[]>;
   markPrice(symbol: string): Promise<number>;
@@ -32,7 +38,7 @@ export interface PerpVenue {
     marginUsdc: bigint;
     leverage: number;
     delegate: PublicKey;
-  }): Promise<TransactionInstruction[]>;
+  }): Promise<OpenIsolatedResult>;
   buildClose(p: { authority: PublicKey; positionRef: string }): Promise<TransactionInstruction[]>;
   position(ref: string): Promise<PerpPosition>;
 }

@@ -15,7 +15,7 @@ const RPC_URL = process.env.RPC_URL ?? "https://api.devnet.solana.com";
 const MINT = address(process.env.MUSDC_MINT ?? MUSDC_MINT_DEVNET);
 const FAUCET = process.env.MUSDC_FAUCET_URL ?? MUSDC_FAUCET_URL;
 /** Admin deploys programs; the others only pay tx fees. */
-const TARGET_SOL: Record<string, number> = { admin: 2, keeper: 0.5, resolver: 0.5, lp: 0.5 };
+const TARGET_SOL: Record<string, number> = { admin: 1, keeper: 0.5, resolver: 0.5, lp: 0.5, oracle: 0.2 };
 const targetSol = (role: string) => TARGET_SOL[role] ?? 0.5;
 const TARGET_MUSDC = 1_000;
 const LAMPORTS_PER_SOL = 1_000_000_000n;
