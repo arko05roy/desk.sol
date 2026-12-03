@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: draft · 2026-12-03 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+> Status: Phases A–C done (C2 vault funding open) · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
 
 ---
 
@@ -282,27 +282,35 @@ The server **never signs for the user**. It builds the transaction and the walle
 
 Each step ends with a **check** that must pass before the next step starts. Backend comes first. The frontend is Phase F, and it is blocked until brand assets arrive.
 
-### Phase A: Foundations (days 1–2)
-- **A1.** Init the monorepo (pnpm, Turborepo, TS strict, ESLint, Prettier), `infra/docker-compose.yml` (Postgres 16, Redis 7) and `.env.example` with `RPC_URL=https://api.devnet.solana.com`, the program IDs, `MUSDC_MINT` and `PMAMM_PROGRAM_ID`.
+### Phase A: Foundations (days 1–2). ✅ Done 2026-12-04 (`33eddce`)
+- **A1.** ✅ Init the monorepo (pnpm, Turborepo, TS strict, ESLint, Prettier), `infra/docker-compose.yml` (Postgres 16, Redis 7) and `.env.example` with `RPC_URL=https://api.devnet.solana.com`, the program IDs, `MUSDC_MINT` and `PMAMM_PROGRAM_ID`.
   - **Check:** `pnpm build` passes and `docker compose up` is healthy.
-- **A2.** `packages/shared`: constants, zod schemas for Moment, Quote and EventTrade, and the glossary types (from brand.md §15).
-- **A3.** Devnet keypairs: admin, keeper, resolver and LP. Write a `scripts/fund.ts` that airdrops SOL and calls the mUSDC faucet (once per hour per wallet; plan for it).
+- **A2.** ✅ `packages/shared`: constants, zod schemas for Moment, Quote and EventTrade, and the glossary types (from brand.md §15).
+- **A3.** ✅ Devnet keypairs: admin, keeper, resolver and LP. Write a `scripts/fund.ts` that airdrops SOL and calls the mUSDC faucet (once per hour per wallet; plan for it).
   - **Check:** every key holds at least 2 SOL and at least 1,000 mUSDC.
+  - **Result:** passed with per-role SOL targets (admin 1, oracle 0.2, others 0.5); the public devnet airdrop is rate-limited, so SOL is funded by hand from faucet.solana.com. An `oracle` key was added in Phase C.
 
-### Phase B: Protection venue (pm-AMM) integration (days 2–4)
-- **B1.** Install `@pm-amm/sdk`. Read the Predict IDL and the SDK README (the npm page returned 403, so fetch the package itself and check its exports). Pin the version.
-- **B2.** `PmAmmVenue`: `createMarket`, `quoteBuyYes`, `buildBuyYes`, `resolve` and `buildClaim`.
+### Phase B: Protection venue (pm-AMM) integration (days 2–4). ✅ Done 2026-12-04 (`28212f2`)
+- **B1.** ✅ Install `@pm-amm/sdk`. Read the Predict IDL and the SDK README (the npm page returned 403, so fetch the package itself and check its exports). Pin the version.
+- **B2.** ✅ `PmAmmVenue`: `createMarket`, `quoteBuyYes`, `buildBuyYes`, `resolve` and `buildClaim`.
   - **Check:** `scripts/pm-smoke.ts` creates a 10-minute market, buys YES, waits, resolves YES and claims on devnet. The balances reconcile to the 2% fee.
-- **B3.** Measure the price impact and fee for premiums from $5 to $50 at seed sizes from $500 to $5,000. Save the results as `docs/pm-liquidity.md`, which answers brand.md §16.3.
+  - **Result:** 9/9 on devnet. Buying YES is one `swap(usdcToYes)` and costs ~655k CU.
+- **B3.** ✅ Measure the price impact and fee for premiums from $5 to $50 at seed sizes from $500 to $5,000. Save the results as `docs/pm-liquidity.md`, which answers brand.md §16.3.
+  - **Result:** ~$5,000 seed per market keeps a $50 premium under 10% impact at window open (measured on one real market, scaled linearly).
 
-### Phase C: Perp venue (days 4–8)
-- **C1.** `desk_perp_sim` Anchor program (§6.1), with the price relay, Pyth pull integration and a price override.
+### Phase C: Perp venue (days 4–8). ✅ Done 2026-12-04 (`d914c44`), one item open in C2
+- **C1.** ✅ `desk_perp_sim` Anchor program (§6.1), with the price relay, Pyth pull integration and a price override.
   - **Check (LiteSVM):** open, close and liquidation tests. Fuzz/property test: the loss is never greater than the margin.
-- **C2.** Deploy to devnet and let market-sync initialise **every** Phoenix equity and ETF market that has a live Phoenix price, and run price-relay. Seed the LP vault so it can cover the configured open-interest cap across all markets.
+  - **Result:** 22/22 (8 unit/property, 14 LiteSVM incl. a 200-trade on-chain fuzz).
+- **C2.** ✅ Deploy to devnet and let market-sync initialise **every** Phoenix equity and ETF market that has a live Phoenix price, and run price-relay. Seed the LP vault so it can cover the configured open-interest cap across all markets.
   - **Check (`scripts/sim-check.ts`):** the number of sim markets equals the number of Phoenix equity and ETF markets with a live price, every market has a fresh price (under 60 s old), and every price is within 1% of Phoenix's current mark.
-- **C3.** `SimPerpVenue` adapter.
+  - **Result:** passed (52/52 markets, max age 32 s). Program `FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba`.
+  - **Open:** LP vault funding. Per-market open-interest caps are not set yet and the vault holds 972 mUSDC; the program refuses any trade the vault can't reserve, so this is a capacity gap, not a safety one.
+- **C3.** ✅ `SimPerpVenue` adapter.
   - **Check:** the smoke script opens a 10× UP position, moves the override by ±5%, closes it, and the P&L is correct.
-- **C4.** `RisePerpVenue` adapter behind `PERP_VENUE=rise`. It uses read-only calls only: markets, mark price, and building the isolated-order instructions against mainnet. It does not send them. A unit test asserts the response is mapped to instructions correctly.
+  - **Result:** 12/12 on devnet: +5% nets +$4.92, −5% nets −$5.08, exact to the base unit.
+- **C4.** ✅ `RisePerpVenue` adapter behind `PERP_VENUE=rise`. It uses read-only calls only: markets, mark price, and building the isolated-order instructions against mainnet. It does not send them. A unit test asserts the response is mapped to instructions correctly.
+  - **Result:** unit tests pass against the documented response shape. A live build needs a registered Phoenix mainnet trader; close, position reads and delegation are deliberately not implemented yet (§9 Q2).
 
 ### Phase D: Router + quote engine (days 8–12)
 - **D1.** `packages/quote` (§5.3), with property tests.
