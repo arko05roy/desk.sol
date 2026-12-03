@@ -1,0 +1,12 @@
+{
+  "name": "@desk/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "@desk/shared": "workspace:*",
+    "@solana/kit": "^5.0.0",
+    "dotenv": "^17.2.0"
+  }
+}
