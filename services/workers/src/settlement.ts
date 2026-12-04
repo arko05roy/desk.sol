@@ -5,6 +5,7 @@
  *
  *   market-creator  T−48h: GAP_UP + GAP_DOWN pm-AMM markets, seeded, plus one ALT each.
  *   snapshots       reference prices at window open and window close (relayed Phoenix mark).
+ *   liquidator      any time: liquidate a perp leg the sim would accept (mirrors its margin check).
  *   keeper          at window close: close every open perp leg (sync if the sim already closed it).
  *   resolver        after the market's endTs: apply the published rule, resolve, store evidence.
  *   claimer         claim protection for every trade on a resolved market (to the user's ATA).
@@ -16,7 +17,7 @@ import { PublicKey } from "@solana/web3.js";
 import { auditLog, moments, protectionMarkets, referencePrices, type Db } from "@desk/db";
 import { buildCreateMomentLookupTable, momentAccounts, momentLookupTableAddresses, router, tradeAccounts, type MomentAccounts } from "@desk/sdk";
 import { MAX_PRICE_AGE_S, PMAMM_MIN_MARKET_DURATION_S, PROTECTION_DEFAULTS, TRADING_CUTOFF_BEFORE_CLOSE_S, USDC_UNIT, type ProtectionDirection } from "@desk/shared";
-import type { PmAmmVenue, SimClient } from "@desk/venues";
+import { simMath, type PmAmmVenue, type SimClient } from "@desk/venues";
 import { ruleText, type Window } from "./calendar/moments.js";
 import { log } from "./lib/chain.js";
 import { accountExists, allTrades, rpc, send, type ChainTrade } from "./lib/kit.js";
@@ -212,6 +213,53 @@ export async function keeper(ctx: Ctx, trades?: ChainTrade[]): Promise<void> {
     } catch (e) {
       // Retried next tick; force_close is permissionless after window_close + grace anyway.
       log("keeper", "close failed", { trade: t.address, error: (e as Error).message.slice(0, 300) });
+    }
+  }
+}
+
+// ─── liquidator ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * Liquidate perp legs below maintenance margin, through the router (permissionless). Checked
+ * off-chain with the sim's own math first, so we only send transactions the sim will accept.
+ */
+export async function liquidator(ctx: Ctx, trades: ChainTrade[]): Promise<void> {
+  const open = trades.filter((t) => t.data.state === router.TradeState.Open || t.data.state === router.TradeState.ProtectionClaimed);
+  if (!open.length) return;
+  const markets = new Map((await ctx.sim.fetchMarkets()).map((m) => [m.symbol, m]));
+  for (const t of open) {
+    const sm = markets.get(t.symbol);
+    if (!sm) continue;
+    const mark = sm.overridePriceE8 > 0n ? sm.overridePriceE8 : sm.relayPriceE8;
+    if (mark <= 0n) continue;
+    const pos = await ctx.sim.fetchPosition(new PublicKey(t.data.perpPosition));
+    if (!pos) continue;
+    const p = simMath.pnl(pos.side, pos.notional, pos.entryPriceE8, mark);
+    if (!simMath.isLiquidatable(pos.margin, pos.notional, BigInt(sm.mmBps), p)) continue;
+    try {
+      const d = t.data;
+      const m = await accountsFor(ctx, t.symbol, d.pmMarket);
+      const ta = await tradeAccounts(m, d.user, t.momentId, d.nonce);
+      const ix = await router.getLiquidateEventTradeInstructionAsync(
+        {
+          caller: ctx.keeper,
+          trade: t.address,
+          user: d.user,
+          userUsdc: ta.userUsdc,
+          mint: ctx.mint,
+          simProgram: ctx.simProgram,
+          simConfig: m.simConfig,
+          simMarket: d.simMarket,
+          simPosition: d.perpPosition,
+          simVault: m.simVault,
+        },
+        { programAddress: ctx.routerProgram },
+      );
+      const sig = await send([ix], ctx.keeper);
+      await audit(ctx.db, "event_trade", t.address, "liquidated", { user: d.user, markE8: mark.toString(), pnl: p.toString() }, sig);
+      log("liquidator", "liquidated", { trade: t.address, mark: mark.toString(), tx: sig });
+    } catch (e) {
+      log("liquidator", "liquidate failed", { trade: t.address, error: (e as Error).message.slice(0, 300) });
     }
   }
 }

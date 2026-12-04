@@ -17,7 +17,7 @@ import { runCalendarSync } from "./calendar-sync.js";
 import { connect, env, loadRole, log, simClient } from "./lib/chain.js";
 import { allTrades, roleSigner, rpc } from "./lib/kit.js";
 import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
-import { claimer, invariantChecker, keeper, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
+import { claimer, invariantChecker, keeper, liquidator, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
 export const INVARIANT_KEY = "invariants:latest";
 const TICK_S = Number(process.env.WORKER_TICK_S ?? 15);
@@ -69,7 +69,8 @@ export async function tick(ctx: Ctx & { redis: Redis }): Promise<void> {
   let trades: Awaited<ReturnType<typeof allTrades>> | undefined;
   await step("trades", async () => (trades = await allTrades(ctx.routerProgram)));
   if (trades) {
-    await step("keeper", () => keeper(ctx, trades));
+    await step("liquidator", () => liquidator(ctx, trades!));
+    await step("keeper", async () => keeper(ctx, (trades = await allTrades(ctx.routerProgram))));
     await step("resolver", () => resolver(ctx));
     // Fresh read: keeper/resolver just changed states.
     await step("claimer", async () => claimer(ctx, (trades = await allTrades(ctx.routerProgram))));

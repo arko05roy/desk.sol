@@ -12,3 +12,4 @@ test-ledger
 tests/fixtures/*.so
 scripts/.d4-state.json
 .cache
+scripts/.e2e-wallets.json

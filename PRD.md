@@ -379,12 +379,26 @@ Each step ends with a **check** that must pass before the next step starts. Back
   - Monitoring: Sentry, structured logs, uptime checks, and alerting on PagerDuty or Telegram for invariant breaches, keeper lag and stale prices.
   - Data: daily Postgres backups.
   - Status: a public status page and a public resolver log page.
-- **E5.** Backend e2e: `scripts/e2e-devnet.ts`.
+- **E5.** ✅ Backend e2e: `scripts/e2e-devnet.ts`.
   1. Create 4 short moments (15-minute windows).
   2. Have 5 test wallets take 20 trades.
   3. Script a gap up, a gap down, a flat outcome, and one move large enough to liquidate.
   4. Let the workers settle everything.
   - **Check:** all trades reach SETTLED, the invariant holds 100%, and every pm market is resolved with evidence. **This is the backend exit gate.**
+  - **Result (2026-12-05): passed. The backend exit gate is met.**
+    - **Setup:** 4 moments with 15-minute windows; 5 new wallets with 20 trades, all through the API; max losses $5–13, both sides.
+    - **Moves:** NVDA +8%, AAPL −8%, AMZN +0.5%, and TSLA −12% mid-window recovering to −3% at close.
+    - **Checks:**
+      - all 20 trades SETTLED with no user action;
+      - all 8 markets resolved as the rule says, with evidence and a transaction;
+      - all 4 moments RESOLVED;
+      - every loss within max loss, and the invariant holds on 24 of 24 settled trades;
+      - each wallet's USDC change equals the sum of its trades' P&L, to the cent.
+  - **What the numbers show:**
+    - **A gap against you costs little.** A 10× short facing an 8% gap up lost $0.63–$1.90, because the protection paid.
+    - **The worst case is a spike that reverses.** The TSLA longs were liquidated at −12%, but the close was only −3%, so the protection (threshold 5%) didn't pay. They lost 99% of max loss: $6.93 of $7 and $10.92 of $11. That is still within the cap, and it's the case to explain clearly in the product.
+    - **Flat outcomes cost** fees, the premium and some price drift: about 17–24% of max loss.
+  - **Added for this:** a liquidator job in the workers. It mirrors the sim's margin check and calls the router's permissionless `liquidate_event_trade` during the window. Before this, an underwater position waited for window close.
 - **E6.** Write an API contract doc (OpenAPI, generated from the zod schemas) for the frontend.
 
 ### Phase F: Frontend (days 17–23). ⛔ Blocked until brand assets are delivered
