@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–C done (C2 vault funding open) · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+> Status: Phases A–C done (C2 vault funding open), D1 done · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
 
 ---
 
@@ -313,7 +313,8 @@ Each step ends with a **check** that must pass before the next step starts. Back
   - **Result:** unit tests pass against the documented response shape. A live build needs a registered Phoenix mainnet trader; close, position reads and delegation are deliberately not implemented yet (§9 Q2).
 
 ### Phase D: Router + quote engine (days 8–12)
-- **D1.** `packages/quote` (§5.3), with property tests.
+- **D1.** ✅ `packages/quote` (§5.3), with property tests.
+  - **Result:** 9/9. 20k seeded random inputs: `M + P + fees ≤ max_loss` always, and the liquidation distance is strictly greater than `k × move` (exact rational check). Margin uses the whole budget to the base unit. The 2% pm-AMM fee is taken inside `P` by the swap, so it is reported as `pmFee` and not counted twice.
 - **D2.** `desk_router` (§6.2): CPI into the sim and pm-AMM.
   - **Check (LiteSVM, with the pm-AMM program loaded from a devnet dump):**
     - Open is atomic: if the pm-AMM leg fails, the whole transaction reverts.
