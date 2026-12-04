@@ -8,15 +8,17 @@ skip-lint = false
 
 [programs.devnet]
 desk_perp_sim = "FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba"
+desk_router = "CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE"
 
 [programs.localnet]
 desk_perp_sim = "FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba"
+desk_router = "CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE"
 
 [provider]
 cluster = "devnet"
 wallet = "~/Desktop/desk.sol/keys/admin.json"
 
 [scripts]
-test = "cargo test -p desk_perp_sim"
+test = "cargo test -p desk_perp_sim -p desk_router"
 
 [hooks]

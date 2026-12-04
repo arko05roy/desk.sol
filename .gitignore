@@ -9,3 +9,4 @@ target
 test-ledger
 .DS_Store
 *.tsbuildinfo
+tests/fixtures/*.so

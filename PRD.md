@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–C done (C2 vault funding open), D1 done · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+> Status: Phases A–C done (C2 vault funding open), D1–D2 done · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
 
 ---
 
@@ -315,12 +315,20 @@ Each step ends with a **check** that must pass before the next step starts. Back
 ### Phase D: Router + quote engine (days 8–12)
 - **D1.** ✅ `packages/quote` (§5.3), with property tests.
   - **Result:** 9/9. 20k seeded random inputs: `M + P + fees ≤ max_loss` always, and the liquidation distance is strictly greater than `k × move` (exact rational check). Margin uses the whole budget to the base unit. The 2% pm-AMM fee is taken inside `P` by the swap, so it is reported as `pmFee` and not counted twice.
-- **D2.** `desk_router` (§6.2): CPI into the sim and pm-AMM.
+- **D2.** ✅ `desk_router` (§6.2): CPI into the sim and pm-AMM.
   - **Check (LiteSVM, with the pm-AMM program loaded from a devnet dump):**
     - Open is atomic: if the pm-AMM leg fails, the whole transaction reverts.
     - A cap violation is rejected.
     - Only the delegate can close.
     - `force_close` after grace works.
+  - **Result:** 7/7 in LiteSVM against the real pm-AMM binary dumped from devnet (`scripts/dump-fixtures.sh`, slot 511269300). Open ≈ 310k CU, claim ≈ 60k CU. Program ID `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` (not deployed yet).
+  - **Design as built:**
+    - The cap is a balance check: the router measures the user's USDC before and after both legs and refuses if more than `max_loss` left. After open the user can only receive.
+    - The perp position is owned by the user; the `EventTrade` PDA is its delegate. Payouts go straight from the sim to the user.
+    - The YES/NO tokens sit in ATAs owned by the `EventTrade` PDA (the trade escrow, §3), because `claim_winnings` needs the holder's signature. `claim_protection` is permissionless after resolution, forwards every unit to the user and closes the escrows. pm-AMM closes the YES/NO accounts itself on claim and sends their rent to the trade PDA; the router passes it on to the user.
+    - Only pm-AMM markets whose authority is `Config.market_creator` and whose collateral is the configured mint are accepted, and `window_close ≤ market.end_ts`.
+    - `mark_settled` is folded in: the trade becomes `Settled` and emits `TradeSettled{realized}` when the second leg finishes.
+    - Extra instructions: `liquidate_event_trade` (permissionless, via the router) and `sync_closed_position` (records a liquidation done on the sim directly; the payout is marked unknown on-chain and read from the sim's `PositionClosed` event by the invariant checker).
 - **D3.** Deploy the router to devnet and set Config (caps and allowed programs). Generate the TS clients with Codama into `packages/sdk`.
 - **D4.** ALT creation per moment, plus a tx-size measurement.
   - **Check:** the open transaction is at most 1232 bytes with the ALT. Record the result.
