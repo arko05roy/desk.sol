@@ -8,7 +8,9 @@
  *   tsx src/market-sync.ts --dry-run  # print the plan only
  */
 import type { TransactionInstruction } from "@solana/web3.js";
-import { PhoenixClient, isListed, mirrorParams, type SimMarketParams, type SimMarketState } from "@desk/venues";
+import { PhoenixClient, isListed, mirrorParams, type PhoenixMarket, type SimMarketParams, type SimMarketState } from "@desk/venues";
+import { createDb, symbols } from "@desk/db";
+import { sql } from "drizzle-orm";
 import { chunk, connect, loadRole, log, sendTx, simClient } from "./lib/chain.js";
 
 /** Per-position profit ceiling: a 25% move. Earnings moves beyond that are rare, and the
@@ -76,6 +78,64 @@ export function planSync(
   return plan;
 }
 
+export type SymbolRow = typeof symbols.$inferInsert;
+
+/** The `symbols` table rows: every listed Phoenix equity/ETF, active iff live on the sim. */
+export function symbolRows(phoenix: PhoenixMarket[], sim: SimMarketState[]): SymbolRow[] {
+  const live = new Map(sim.map((m) => [m.symbol, m]));
+  const rows: SymbolRow[] = [];
+  for (const pm of phoenix.filter(isListed)) {
+    let p;
+    try {
+      p = mirrorParams(pm);
+    } catch {
+      continue;
+    }
+    rows.push({
+      symbol: pm.symbol,
+      name: pm.metadata.name,
+      classifications: ((pm.metadata as { classifications?: string[] }).classifications ?? []).map(String),
+      phoenixMarket: pm.marketPubkey,
+      maxLeverageBps: p.maxLeverageBps,
+      mmBps: p.mmBps,
+      takerFeeBps: p.takerFeeBps,
+      active: live.get(pm.symbol)?.active ?? false,
+      updatedAt: new Date(),
+    });
+  }
+  return rows;
+}
+
+/** Upserts symbols; ones Phoenix dropped are marked inactive (kept for history). */
+export async function writeSymbols(rows: SymbolRow[]): Promise<void> {
+  const { db, close } = createDb();
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(symbols).set({ active: false, updatedAt: new Date() });
+      for (const r of rows) {
+        await tx
+          .insert(symbols)
+          .values(r)
+          .onConflictDoUpdate({
+            target: symbols.symbol,
+            set: {
+              name: r.name,
+              classifications: r.classifications,
+              phoenixMarket: r.phoenixMarket,
+              maxLeverageBps: r.maxLeverageBps,
+              mmBps: r.mmBps,
+              takerFeeBps: r.takerFeeBps,
+              active: r.active,
+              updatedAt: sql`now()`,
+            },
+          });
+      }
+    });
+  } finally {
+    await close();
+  }
+}
+
 export async function runMarketSync(opts: { dryRun?: boolean } = {}): Promise<SyncPlan> {
   const conn = connect();
   const admin = loadRole("admin");
@@ -100,6 +160,9 @@ export async function runMarketSync(opts: { dryRun?: boolean } = {}): Promise<Sy
     const sig = await sendTx(conn, batch, [admin], { cuPriceMicroLamports: 1_000 });
     log("market-sync", "sent", { ixs: batch.length, sig });
   }
+  const rows = symbolRows(markets, await sim.fetchMarkets());
+  await writeSymbols(rows);
+  log("market-sync", "db", { symbols: rows.length, active: rows.filter((r) => r.active).length });
   return plan;
 }
 

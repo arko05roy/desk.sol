@@ -11,3 +11,4 @@ test-ledger
 *.tsbuildinfo
 tests/fixtures/*.so
 scripts/.d4-state.json
+.cache

@@ -16,14 +16,19 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "market-sync": "tsx src/market-sync.ts",
-    "price-relay": "tsx src/price-relay.ts"
+    "price-relay": "tsx src/price-relay.ts",
+    "calendar-sync": "tsx src/calendar-sync.ts",
+    "calendar-check": "tsx src/calendar-check.ts",
+    "moment-admin": "tsx src/moment-admin.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
+    "@desk/db": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/venues": "workspace:*",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
-    "dotenv": "^17.4.2"
+    "dotenv": "^17.4.2",
+    "drizzle-orm": "^0.45.4"
   }
 }
