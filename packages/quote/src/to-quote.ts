@@ -6,7 +6,7 @@ const PRICE_SCALE = 1e8;
 /** Wrap a CoreQuote into the API `Quote` shape (validated by the shared zod schema). */
 export function toQuote(
   core: CoreQuote,
-  meta: { id: string; momentId: string; now: Date; ttlS?: number },
+  meta: { id: string; momentId: string; now: Date; ttlS?: number; tradable?: boolean; reason?: string | null; indicative?: boolean },
 ): Quote {
   const ttl = meta.ttlS ?? QUOTE_DEFAULTS.quoteTtlS;
   return Quote.parse({
@@ -24,5 +24,8 @@ export function toQuote(
     liqPrice: Math.max(Number(core.liqPrice) / PRICE_SCALE, 1e-8),
     markPrice: Number(core.markPrice) / PRICE_SCALE,
     expiresAt: new Date(meta.now.getTime() + ttl * 1000).toISOString(),
+    tradable: meta.tradable ?? false,
+    reason: meta.reason ?? null,
+    indicative: meta.indicative ?? false,
   });
 }

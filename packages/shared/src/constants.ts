@@ -61,3 +61,18 @@ export const WINDOW_DEFAULTS = {
 
 /** A price older than this pauses trading on the moment. */
 export const MAX_PRICE_AGE_S = 60;
+
+/** Protection markets (PRD §2.2, B3, §5.5 market-creator). */
+export const PROTECTION_DEFAULTS = {
+  /** Gap threshold = this × the moment's expected move. */
+  thresholdMultiple: 1,
+  /** YES opening price: P(one-sided gap ≥ median |move|) ≈ 25%. */
+  initialPriceBps: 2_500,
+  /** Seed per market (B3: keeps a $50 premium under 10% impact). */
+  seedUsd: 5_000,
+  /** Slippage allowed between quote and execution on the YES buy. */
+  slippageBps: 100,
+} as const;
+
+/** No new trades in the last stretch of a window, so the keeper isn't racing opens. */
+export const TRADING_CUTOFF_BEFORE_CLOSE_S = 10 * 60;

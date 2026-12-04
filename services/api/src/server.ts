@@ -1,0 +1,25 @@
+import cors from "@fastify/cors";
+import websocket from "@fastify/websocket";
+import Fastify from "fastify";
+import type { Deps } from "./deps.js";
+import { liveRoutes } from "./routes/live.js";
+import { momentsRoutes } from "./routes/moments.js";
+import { quoteRoutes } from "./routes/quote.js";
+import { tradesRoutes } from "./routes/trades.js";
+
+export async function buildServer(deps: Deps) {
+  const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
+  await app.register(cors, { origin: (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",") });
+  await app.register(websocket);
+  app.get("/health", async () => {
+    const [redis, priceAgeS] = [await deps.redis.ping().then(() => true, () => false), deps.prices.ageS()];
+    return { ok: redis && priceAgeS < 30, redis, priceAgeS };
+  });
+  await app.register(async (a) => {
+    await momentsRoutes(a, deps);
+    await quoteRoutes(a, deps);
+    await tradesRoutes(a, deps);
+    await liveRoutes(a, deps);
+  });
+  return app;
+}

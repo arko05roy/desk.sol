@@ -17,7 +17,7 @@ export type Side = z.infer<typeof Side>;
 export const MomentKind = z.enum(["EARNINGS"]);
 export type MomentKind = z.infer<typeof MomentKind>;
 
-export const MomentStatus = z.enum(["UPCOMING", "OPEN", "LIVE", "CLOSED", "RESOLVED"]);
+export const MomentStatus = z.enum(["UPCOMING", "OPEN", "LIVE", "CLOSED", "RESOLVED", "CANCELLED"]);
 export type MomentStatus = z.infer<typeof MomentStatus>;
 
 /** Before market open, after market close, or unknown. */
@@ -39,7 +39,8 @@ export const Moment = z.object({
   dateConfirmed: z.boolean(),
   windowOpenTs: isoTs,
   windowCloseTs: isoTs,
-  expectedMoveBps: z.number().int().nonnegative(),
+  /** Null = not enough history: shown, never tradable. */
+  expectedMoveBps: z.number().int().nonnegative().nullable(),
   ruleText: z.string(),
   priceSource: z.string(),
   status: MomentStatus,
@@ -91,6 +92,11 @@ export const Quote = z.object({
   liqPrice: z.number().positive(),
   markPrice: z.number().positive(),
   expiresAt: isoTs,
+  /** False = a preview only; `reason` says why ("Trading opens Dec 13, 21:05 UTC"). */
+  tradable: z.boolean(),
+  reason: z.string().nullable(),
+  /** True before the protection market exists: YES priced at its planned opening price. */
+  indicative: z.boolean(),
 });
 export type Quote = z.infer<typeof Quote>;
 

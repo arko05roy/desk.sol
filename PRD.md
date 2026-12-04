@@ -346,7 +346,11 @@ Each step ends with a **check** that must pass before the next step starts. Back
     - Pyth Benchmarks' history shim returns 404. Expected moves use Nasdaq daily OHLC (keyless) and release times from SEC EDGAR 8-K Item 2.02 (`data.sec.gov`, CIK from `efts.sec.gov`; `www.sec.gov` needs a contact User-Agent, so it isn't used). Foreign filers fall back to Nasdaq's last 4 report dates. Fewer than 4 usable reports = no expected move = not tradable (SPCX, SKHY today).
     - Nasdaq answers bot checks with an HTML page and HTTP 200: responses are validated before they're cached. Nasdaq data is used for a symbol only when its last close is within 15% of Phoenix's mark, so a ticker that means another company there can't create an event.
   - Expected move = 0.75 × median |reaction| of the last 8 reports + 0.25 × √2 · σ(daily, 60 sessions). Each symbol stores its reactions as evidence. Report time when unknown is assumed after the close.
-- **E2.** API endpoints (§5.4), plus WS live price and P&L (from the relayed price on devnet).
+- **E2.** ✅ API endpoints (§5.4), plus WS live price and P&L (from the relayed price on devnet).
+  - **Result (2026-12-05):** `services/api` (Fastify). `GET /moments[?week=2026-W50]`, `GET /moments/:id` (with expected-move evidence and date sources), `POST /quote`, `POST /trades/build` (unsigned v0 tx, ALT-compressed, server never signs), `POST /trades/:id/submitted`, `GET /trades?user=`, `GET /trades/:id`, `WS /live?symbols=…&trade=…`, `GET /health`. Checked live against devnet + the E1 data: 14 moments, fresh relayed prices, quotes both sides, geofence 451.
+  - Every moment and quote carries `tradable` + a plain-English `reason` (not confirmed, not open yet, not enough history, prices paused, market not ready). Quotes before the protection market exists are `indicative` (YES at its planned 25% opening price) and can't be built.
+  - Trade state is read from the router's `EventTrade` account (source of truth) on every read, so P&L and settlement need no extra writer. Market creator, sim program and mint come from the router Config on chain.
+  - **Not yet exercised end to end:** `/trades/build` → sign → `/submitted` needs a protection market, which market-creator (E3) makes. D4 already proved the same transaction on devnet.
 - **E3.** Workers: calendar-sync, market-creator, keeper, resolver (with the evidence JSON), claimer, invariant-checker and sim-oracle-driver.
 - **E4.** Production ops:
   - Environments: staging and prod, with separate program deployments, databases and keys.
