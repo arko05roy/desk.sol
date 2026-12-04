@@ -19,16 +19,22 @@
     "price-relay": "tsx src/price-relay.ts",
     "calendar-sync": "tsx src/calendar-sync.ts",
     "calendar-check": "tsx src/calendar-check.ts",
-    "moment-admin": "tsx src/moment-admin.ts"
+    "moment-admin": "tsx src/moment-admin.ts",
+    "workers": "tsx src/runner.ts",
+    "workers:once": "tsx src/runner.ts --once",
+    "sim-oracle-driver": "tsx src/sim-oracle-driver.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
     "@desk/db": "workspace:*",
+    "@desk/sdk": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/venues": "workspace:*",
+    "@solana/kit": "^8.6.0",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
     "dotenv": "^17.4.2",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.1"
   }
 }

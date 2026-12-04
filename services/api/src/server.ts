@@ -15,6 +15,13 @@ export async function buildServer(deps: Deps) {
     const [redis, priceAgeS] = [await deps.redis.ping().then(() => true, () => false), deps.prices.ageS()];
     return { ok: redis && priceAgeS < 30, redis, priceAgeS };
   });
+  // Latest invariant-checker report (PRD §5.4 ops). Written by the workers every tick.
+  app.get("/invariants", async (_req, reply) => {
+    const raw = await deps.redis.get("invariants:latest");
+    if (!raw) return reply.code(503).send({ error: "no report yet" });
+    const r = JSON.parse(raw) as { breaches: unknown[] };
+    return { ok: r.breaches.length === 0, ...r };
+  });
   await app.register(async (a) => {
     await momentsRoutes(a, deps);
     await quoteRoutes(a, deps);
