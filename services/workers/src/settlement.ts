@@ -43,7 +43,6 @@ export interface Ctx {
   alert: (msg: string, data: Record<string, unknown>) => Promise<void>;
 }
 
-type MomentRow = typeof moments.$inferSelect;
 type PmRow = typeof protectionMarkets.$inferSelect;
 const unix = (d: Date) => Math.floor(d.getTime() / 1000);
 
