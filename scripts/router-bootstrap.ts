@@ -8,30 +8,11 @@
  * market creator (pm-AMM only lets a market's creator resolve it).
  */
 import "dotenv/config";
-import {
-  address,
-  appendTransactionMessageInstruction,
-  assertIsTransactionWithBlockhashLifetime,
-  createSolanaRpc,
-  createSolanaRpcSubscriptions,
-  createTransactionMessage,
-  getSignatureFromTransaction,
-  pipe,
-  sendAndConfirmTransactionFactory,
-  setTransactionMessageFeePayerSigner,
-  setTransactionMessageLifetimeUsingBlockhash,
-  signTransactionMessageWithSigners,
-  type Instruction,
-  type KeyPairSigner,
-} from "@solana/kit";
+import { address } from "@solana/kit";
 import { router } from "@desk/sdk";
 import { CAPS, MUSDC_MINT_DEVNET, PMAMM_PROGRAM_ID, WINDOW_DEFAULTS } from "@desk/shared";
 import { loadSigner } from "./lib/keys.js";
-
-const RPC_URL = process.env.RPC_URL ?? "https://api.devnet.solana.com";
-const rpc = createSolanaRpc(RPC_URL);
-const rpcSubscriptions = createSolanaRpcSubscriptions(RPC_URL.replace(/^http/, "ws"));
-const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
+import { rpc, send } from "./lib/kit.js";
 
 const programAddress = address(process.env.DESK_ROUTER_PROGRAM_ID || router.DESK_ROUTER_PROGRAM_ADDRESS);
 const simProgram = address(process.env.DESK_PERP_SIM_PROGRAM_ID ?? "");
@@ -48,25 +29,11 @@ const want: router.ConfigParamsArgs = {
   paused: false,
 };
 
-async function send(ix: Instruction, payer: KeyPairSigner): Promise<string> {
-  const { value: blockhash } = await rpc.getLatestBlockhash().send();
-  const msg = pipe(
-    createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayerSigner(payer, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
-    (m) => appendTransactionMessageInstruction(ix, m),
-  );
-  const tx = await signTransactionMessageWithSigners(msg);
-  assertIsTransactionWithBlockhashLifetime(tx);
-  await sendAndConfirm(tx, { commitment: "confirmed" });
-  return getSignatureFromTransaction(tx);
-}
-
 const [configPda] = await router.findConfigPda({ programAddress });
 const existing = await router.fetchMaybeConfig(rpc, configPda);
 if (!existing.exists) {
   const ix = await router.getInitConfigInstructionAsync({ admin, mint, args: want }, { programAddress });
-  console.log(`init_config ${await send(ix, admin)}`);
+  console.log(`init_config ${await send([ix], admin)}`);
 } else {
   const c = existing.data;
   const same =
@@ -80,7 +47,7 @@ if (!existing.exists) {
   if (same) console.log(`config up to date: ${configPda}`);
   else {
     const ix = await router.getUpdateConfigInstructionAsync({ admin, args: want }, { programAddress });
-    console.log(`update_config ${await send(ix, admin)}`);
+    console.log(`update_config ${await send([ix], admin)}`);
   }
 }
 

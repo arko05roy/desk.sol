@@ -9,3 +9,4 @@
  */
 export * as router from "./generated/router/index.js";
 export * as sim from "./generated/sim/index.js";
+export * from "./trade.js";

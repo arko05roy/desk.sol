@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–C done (C2 vault funding open), D1–D3 done · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+> Status: Phases A–C done (C2 vault funding open), Phase D done · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
 
 ---
 
@@ -312,7 +312,7 @@ Each step ends with a **check** that must pass before the next step starts. Back
 - **C4.** ✅ `RisePerpVenue` adapter behind `PERP_VENUE=rise`. It uses read-only calls only: markets, mark price, and building the isolated-order instructions against mainnet. It does not send them. A unit test asserts the response is mapped to instructions correctly.
   - **Result:** unit tests pass against the documented response shape. A live build needs a registered Phoenix mainnet trader; close, position reads and delegation are deliberately not implemented yet (§9 Q2).
 
-### Phase D: Router + quote engine (days 8–12)
+### Phase D: Router + quote engine (days 8–12). ✅ Done 2026-12-05
 - **D1.** ✅ `packages/quote` (§5.3), with property tests.
   - **Result:** 9/9. 20k seeded random inputs: `M + P + fees ≤ max_loss` always, and the liquidation distance is strictly greater than `k × move` (exact rational check). Margin uses the whole budget to the base unit. The 2% pm-AMM fee is taken inside `P` by the swap, so it is reported as `pmFee` and not counted twice.
 - **D2.** ✅ `desk_router` (§6.2): CPI into the sim and pm-AMM.
@@ -332,8 +332,9 @@ Each step ends with a **check** that must pass before the next step starts. Back
 - **D3.** ✅ Deploy the router to devnet and set Config (caps and allowed programs). Generate the TS clients with Codama into `packages/sdk`.
   - **Result:** router deployed at `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` (slot 529474872, upgrade authority = admin). Config `GJ7qowxRfoDSYnzUByV4z1TQ7vpkKzPYdfQHGxeWPR81`: keeper = keeper key, market creator = resolver key (pm-AMM only lets a market's creator resolve it), sim and pm-AMM pinned, mUSDC, cap $250, force-close grace 30 min. `scripts/router-bootstrap.ts` is idempotent and checks the on-chain values.
   - Clients: `node scripts/codama.mjs` generates `@solana/kit` 8 clients for both programs into `packages/sdk/src/generated`, exported as the `router` and `sim` namespaces. The router's `ConfigArgs` type is renamed `ConfigParams` in the client (it clashed with Codama's account encoder name). `@solana/kit` moved to 8.x in the sdk and scripts.
-- **D4.** ALT creation per moment, plus a tx-size measurement.
+- **D4.** ✅ ALT creation per moment, plus a tx-size measurement.
   - **Check:** the open transaction is at most 1232 bytes with the ALT. Record the result.
+  - **Result:** 570 B with the moment ALT (1,032 B without), 731k CU on devnet. One transaction fits; the 2-tx fallback isn't needed. A real trade ran end to end on devnet (open, user close, resolve NO, keeper claims for the user; loss within max loss). Details in `docs/tx-size.md`. Builders live in `@desk/sdk` (`momentAccounts`, `momentLookupTableAddresses`, `buildCreateMomentLookupTable`, `buildOpenEventTrade`). Scripts confirm by polling (`scripts/lib/kit.ts`): kit's websocket confirmation hangs against the Helius devnet RPC.
 
 ### Phase E: Services (days 12–17)
 - **E1.** DB schema and migrations (Drizzle). Run market-sync and calendar-sync against the live providers, with no seed data.
