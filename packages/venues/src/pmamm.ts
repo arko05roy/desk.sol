@@ -1,4 +1,6 @@
-import { AnchorProvider, Wallet } from "@anchor-lang/core";
+// CJS package: default import, then destructure, so plain Node ESM (not just tsx) can load it.
+import anchor from "@anchor-lang/core";
+const { AnchorProvider, Wallet } = anchor;
 import {
   ComputeBudgetProgram,
   Connection,

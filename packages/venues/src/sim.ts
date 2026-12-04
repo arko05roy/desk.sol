@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
-import { AnchorProvider, BN, Program, Wallet, type Idl } from "@anchor-lang/core";
+// CJS package: default import, then destructure, so plain Node ESM (not just tsx) can load it.
+import anchor, { type Idl } from "@anchor-lang/core";
+const { AnchorProvider, BN, Program, Wallet } = anchor;
+type BN = import("@anchor-lang/core").BN;
+type Program<T extends Idl = Idl> = import("@anchor-lang/core").Program<T>;
 import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { DeskPerpSim } from "./idl/desk_perp_sim.js";
 

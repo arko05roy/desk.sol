@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.turbo
+**/.cache
+.git
+.env
+.env.*
+keys
+target
+programs
+tests
+frontend
+brand-assets
+docs
+test-ledger
+scripts/.d4-state.json

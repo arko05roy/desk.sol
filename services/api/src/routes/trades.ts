@@ -3,7 +3,7 @@
  * signature, and report trades with the chain as the source of truth.
  */
 import { randomBytes } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "@desk/db";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   address,

@@ -2,3 +2,8 @@ packages:
   - packages/*
   - services/*
   - scripts
+
+# Plain-Node ESM fix: the published ESM build imports BN/Program by name from the CJS
+# @anchor-lang/core, which only works under bundlers/tsx. See docs/ops.md.
+patchedDependencies:
+  "@pm-amm/sdk@0.2.0": patches/@pm-amm__sdk@0.2.0.patch

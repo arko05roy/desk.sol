@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gte, lt, ne } from "@desk/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { moments, protectionMarkets, symbols } from "@desk/db";

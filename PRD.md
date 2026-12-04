@@ -357,7 +357,22 @@ Each step ends with a **check** that must pass before the next step starts. Back
   - Reference prices are snapshotted when the window opens and closes; one taken > 2 min off its target time is flagged `late` in the evidence. The rule is integer-exact (a move exactly at the threshold resolves YES; tested).
   - A position the sim closed directly (liquidation) is recorded with `sync_closed_position` instead of a close. Its perp payout is unknown on-chain; the invariant still holds because the debit is ≤ max loss at open.
   - Devnet seeding is set with `PROTECTION_SEED_USD` (the faucet gives $1,000/h; the $5,000 default is for mainnet).
-- **E4.** Production ops:
+- **E4.** 🟡 Production ops. The repo side is done; hosted staging and prod need accounts.
+  - **Done (2026-12-05), details in `docs/ops.md`:**
+    - **One backend image** (`infra/Dockerfile`) runs the api, the workers, the price relay and migrations. It was run locally: `/status` shows all components operational, and migrations are idempotent.
+    - **CI** (`.github/workflows/ci.yml`) has four jobs:
+      - TypeScript lint, build and tests;
+      - migrations applied twice, plus a schema-drift check;
+      - program build with Agave 4.4.2 and the LiteSVM tests;
+      - the image build.
+    - **Daily `pg_dump` backups** (`backup.yml`), kept 30 days.
+    - **Keys** are injected as `KEY_<ROLE>` and never put in the image.
+    - **Alerts** go to the log, Telegram, a webhook and Sentry, and each one pages once per 30 min. They cover invariant breaches, keeper lag, resolver lag, stale prices during a window, a resolution against the rule, and failing jobs.
+    - **The workers' heartbeat** is kept in Redis.
+    - **Public endpoints:** `GET /status` and `GET /resolutions` (the resolver log with evidence).
+  - **Found:** `@pm-amm/sdk`'s ESM build only loads under tsx or bundlers, not plain Node. It's patched with `pnpm patch` (`patches/`).
+  - **Left:** hosting, the secrets manager, a staging program deploy, and the Sentry, Telegram and uptime accounts.
+  - Original scope:
   - Environments: staging and prod, with separate program deployments, databases and keys.
   - CI/CD: GitHub Actions for build, program tests and migrations.
   - Keys: secrets manager; keeper and resolver keys are never in the repo.

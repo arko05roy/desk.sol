@@ -1,0 +1,71 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm turbo run build typecheck test
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: desk, POSTGRES_PASSWORD: desk, POSTGRES_DB: desk }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U desk" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://desk:desk@localhost:5432/desk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @desk/db build
+      # Apply from empty, then again: migrations must be idempotent.
+      - run: pnpm --filter @desk/db migrate && pnpm --filter @desk/db migrate
+      # Schema in code must match the migrations (no un-generated changes).
+      - run: cd packages/db && npx drizzle-kit check && npx drizzle-kit generate --name ci-drift && test -z "$(git status --porcelain drizzle)"
+
+  programs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.local/share/solana
+            ~/.cache/solana
+            target
+          key: programs-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Solana (Agave 4.4.2, SBPF v3)
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.4.2/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
+      - run: cargo build-sbf --manifest-path programs/desk_perp_sim/Cargo.toml && cargo build-sbf --manifest-path programs/desk_router/Cargo.toml
+      - run: bash scripts/dump-fixtures.sh
+      - run: cargo test -p desk_perp_sim -p desk_router
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [typescript]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f infra/Dockerfile -t desk-backend:${{ github.sha }} .

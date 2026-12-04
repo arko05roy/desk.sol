@@ -10,7 +10,7 @@
  *
  *   RESOLVE_BUFFER_S=60 PROTECTION_SEED_USD=100 tsx scripts/e3-cycle.ts
  */
-import { eq } from "drizzle-orm";
+import { eq } from "@desk/db";
 import {
   createKeyPairFromBytes,
   getBase64Encoder,

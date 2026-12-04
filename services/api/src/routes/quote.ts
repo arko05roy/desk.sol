@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq } from "@desk/db";
 import type { FastifyInstance } from "fastify";
 import { moments, protectionMarkets, symbols } from "@desk/db";
 import { computeQuote, QuoteError, toQuote } from "@desk/quote";

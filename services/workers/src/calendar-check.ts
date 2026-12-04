@@ -5,7 +5,7 @@
  *
  *   tsx src/calendar-check.ts
  */
-import { and, eq, gte, ne } from "drizzle-orm";
+import { and, eq, gte, ne } from "@desk/db";
 import { createDb, moments, symbols } from "@desk/db";
 import { PhoenixClient } from "@desk/venues";
 import { buildCandidates, HORIZON_DAYS, sameInstrument } from "./calendar-sync.js";

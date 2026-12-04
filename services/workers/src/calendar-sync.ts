@@ -10,7 +10,7 @@
  *   tsx src/calendar-sync.ts             # one pass
  *   tsx src/calendar-sync.ts --dry-run   # compute and print, no writes
  */
-import { and, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, ne } from "@desk/db";
 import { auditLog, createDb, moments, symbols, type Db } from "@desk/db";
 import { PhoenixClient, type PhoenixMarket } from "@desk/venues";
 import { expectedMove, type Bar, type ExpectedMove, type Release } from "./calendar/expected-move.js";

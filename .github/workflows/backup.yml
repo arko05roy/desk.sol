@@ -1,0 +1,28 @@
+# Daily Postgres backups (PRD E4). Dumps each configured environment and keeps 30 days as
+# workflow artifacts. Set PROD_DATABASE_URL / STAGING_DATABASE_URL as repository secrets.
+name: backup
+on:
+  schedule: [{ cron: "17 3 * * *" }]
+  workflow_dispatch:
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [prod, staging]
+    steps:
+      - name: pg_dump
+        env:
+          URL: ${{ matrix.env == 'prod' && secrets.PROD_DATABASE_URL || secrets.STAGING_DATABASE_URL }}
+        run: |
+          if [ -z "$URL" ]; then echo "no ${{ matrix.env }} database configured; skipping"; exit 0; fi
+          sudo apt-get install -y -qq postgresql-client-16 >/dev/null 2>&1 || sudo apt-get install -y -qq postgresql-client >/dev/null
+          pg_dump --no-owner --format=custom "$URL" > desk-${{ matrix.env }}-$(date -u +%F).dump
+          ls -la *.dump
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desk-${{ matrix.env }}-db
+          path: "*.dump"
+          retention-days: 30
+          if-no-files-found: ignore

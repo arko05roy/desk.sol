@@ -2,7 +2,7 @@
  * WS /live?symbols=AVGO,MU&trade=<id>: prices every 2s for the symbols, and the trade's
  * chain-reconciled state when it changes. One socket per screen.
  */
-import { eq } from "drizzle-orm";
+import { eq } from "@desk/db";
 import type { FastifyInstance } from "fastify";
 import { eventTrades } from "@desk/db";
 import type { Deps } from "../deps.js";

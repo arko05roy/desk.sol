@@ -10,7 +10,7 @@
  *   claimer         claim protection for every trade on a resolved market (to the user's ATA).
  *   invariant       every settled trade: loss ≤ max loss. Breaches go to audit_log and the alert hook.
  */
-import { and, eq, gte, isNull, lte, ne } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, ne } from "@desk/db";
 import { address, type Address, type KeyPairSigner } from "@solana/kit";
 import { PublicKey } from "@solana/web3.js";
 import { auditLog, moments, protectionMarkets, referencePrices, type Db } from "@desk/db";
@@ -40,7 +40,7 @@ export interface Ctx {
   pm: PmAmmVenue;
   sim: SimClient;
   seedUsd: number;
-  alert: (msg: string, data: Record<string, unknown>) => Promise<void>;
+  alert: (msg: string, data: Record<string, unknown>, key?: string) => Promise<void>;
 }
 
 type PmRow = typeof protectionMarkets.$inferSelect;

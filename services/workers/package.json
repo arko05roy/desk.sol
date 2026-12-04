@@ -22,7 +22,9 @@
     "moment-admin": "tsx src/moment-admin.ts",
     "workers": "tsx src/runner.ts",
     "workers:once": "tsx src/runner.ts --once",
-    "sim-oracle-driver": "tsx src/sim-oracle-driver.ts"
+    "sim-oracle-driver": "tsx src/sim-oracle-driver.ts",
+    "start": "node --import ./dist/instrument.js dist/runner.js",
+    "start:relay": "node --import ./dist/instrument.js dist/price-relay.js"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
@@ -30,11 +32,11 @@
     "@desk/sdk": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/venues": "workspace:*",
+    "@sentry/node": "^11.23.0",
     "@solana/kit": "^8.6.0",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
     "dotenv": "^17.4.2",
-    "drizzle-orm": "^0.45.4",
     "ioredis": "^6.1.1"
   }
 }

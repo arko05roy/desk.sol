@@ -10,7 +10,7 @@
 import type { TransactionInstruction } from "@solana/web3.js";
 import { PhoenixClient, isListed, mirrorParams, type PhoenixMarket, type SimMarketParams, type SimMarketState } from "@desk/venues";
 import { createDb, symbols } from "@desk/db";
-import { sql } from "drizzle-orm";
+import { sql } from "@desk/db";
 import { chunk, connect, loadRole, log, sendTx, simClient } from "./lib/chain.js";
 
 /** Per-position profit ceiling: a 25% move. Earnings moves beyond that are rare, and the

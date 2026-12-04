@@ -7,7 +7,7 @@
  *
  * A confirmation stands until calendar-sync sees the date move. Only UPCOMING moments change.
  */
-import { eq } from "drizzle-orm";
+import { eq } from "@desk/db";
 import { auditLog, createDb, moments } from "@desk/db";
 import { log } from "./lib/chain.js";
 

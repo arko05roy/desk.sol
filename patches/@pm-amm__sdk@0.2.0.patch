@@ -1,0 +1,32 @@
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -68,7 +68,8 @@
+ }
+ 
+ // src/encoding.ts
+-import { BN } from "@anchor-lang/core";
++import __anchor1 from "@anchor-lang/core";
++const { BN } = __anchor1;
+ function u64SeedLE(id) {
+   return new BN(id.toString()).toArrayLike(Buffer, "le", 8);
+ }
+@@ -214,7 +215,8 @@
+ });
+ 
+ // src/ix/context.ts
+-import { BN as BN2 } from "@anchor-lang/core";
++import __anchor2 from "@anchor-lang/core";
++const { BN: BN2 } = __anchor2;
+ function bn(x) {
+   return new BN2(x.toString());
+ }
+@@ -6165,7 +6167,8 @@
+ import {
+   Transaction
+ } from "@solana/web3.js";
+-import { Program } from "@anchor-lang/core";
++import __anchor3 from "@anchor-lang/core";
++const { Program } = __anchor3;
+ 
+ // src/send.ts
+ import { getMint } from "@solana/spl-token";

@@ -5,15 +5,18 @@
  *   tsx src/runner.ts            loop
  *   tsx src/runner.ts --once     one pass (scripts, cron)
  */
+import * as Sentry from "@sentry/node";
+import { and, isNull, lte } from "@desk/db";
 import { Redis } from "ioredis";
 import { address } from "@solana/kit";
-import { createDb } from "@desk/db";
+import { createDb, protectionMarkets } from "@desk/db";
 import { router } from "@desk/sdk";
 import { PMAMM_PROGRAM_ID, PROTECTION_DEFAULTS } from "@desk/shared";
 import { PmAmmVenue } from "@desk/venues";
 import { runCalendarSync } from "./calendar-sync.js";
 import { connect, env, loadRole, log, simClient } from "./lib/chain.js";
 import { allTrades, roleSigner, rpc } from "./lib/kit.js";
+import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
 import { claimer, invariantChecker, keeper, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
 export const INVARIANT_KEY = "invariants:latest";
@@ -27,7 +30,6 @@ export async function createCtx(): Promise<Ctx & { close: () => Promise<void>; r
   const conn = connect();
   const { db, close } = createDb();
   const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: 2 });
-  const webhook = process.env.ALERT_WEBHOOK_URL;
   return {
     db,
     redis,
@@ -41,10 +43,7 @@ export async function createCtx(): Promise<Ctx & { close: () => Promise<void>; r
     pm: new PmAmmVenue({ rpcUrl: env.rpcUrl(), programId: PMAMM_PROGRAM_ID, collateralMint: cfg.mint, authority: loadRole("resolver") }),
     sim: simClient(conn),
     seedUsd: Number(process.env.PROTECTION_SEED_USD ?? PROTECTION_DEFAULTS.seedUsd),
-    alert: async (msg, data) => {
-      log("alert", msg, data);
-      if (webhook) await fetch(webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: `desk.sol: ${msg}`, data }, (_, v) => (typeof v === "bigint" ? v.toString() : v)) }).catch(() => {});
-    },
+    alert: createAlerter(redis),
     close: async () => {
       redis.disconnect();
       await close();
@@ -54,26 +53,52 @@ export async function createCtx(): Promise<Ctx & { close: () => Promise<void>; r
 
 /** One pass of every settlement job, in dependency order. A failing job doesn't stop the rest. */
 export async function tick(ctx: Ctx & { redis: Redis }): Promise<void> {
+  const t0 = Date.now();
+  const failed: string[] = [];
   const step = async (name: string, f: () => Promise<unknown>) => {
     try {
       await f();
     } catch (e) {
+      failed.push(name);
       log(name, "failed", { error: (e as Error).message.slice(0, 400) });
+      if (process.env.SENTRY_DSN) Sentry.captureException(e, { tags: { job: name } });
     }
   };
   await step("market-creator", () => marketCreator(ctx));
   await step("snapshots", () => snapshots(ctx));
   let trades: Awaited<ReturnType<typeof allTrades>> | undefined;
   await step("trades", async () => (trades = await allTrades(ctx.routerProgram)));
-  if (!trades) return;
-  await step("keeper", () => keeper(ctx, trades));
-  await step("resolver", () => resolver(ctx));
-  // Fresh read: keeper/resolver just changed states.
-  await step("claimer", async () => claimer(ctx, await allTrades(ctx.routerProgram)));
-  await step("invariant", async () => {
-    const report = await invariantChecker(ctx, await allTrades(ctx.routerProgram));
-    await ctx.redis.set(INVARIANT_KEY, JSON.stringify(report));
+  if (trades) {
+    await step("keeper", () => keeper(ctx, trades));
+    await step("resolver", () => resolver(ctx));
+    // Fresh read: keeper/resolver just changed states.
+    await step("claimer", async () => claimer(ctx, (trades = await allTrades(ctx.routerProgram))));
+    await step("invariant", async () => {
+      const report = await invariantChecker(ctx, (trades = await allTrades(ctx.routerProgram)));
+      await ctx.redis.set(INVARIANT_KEY, JSON.stringify(report));
+    });
+  }
+
+  // Ops checks: each alert key pages at most once per ALERT_REPEAT_S.
+  await step("ops", async () => {
+    const now = ctx.now();
+    const lagging = keeperLag(trades ?? [], Math.floor(now.getTime() / 1000));
+    if (lagging.length) await ctx.alert("keeper lag: perp legs open past window close", { trades: lagging.map((t) => t.address) }, "keeper-lag");
+    const unresolved = await ctx.db
+      .select({ m: protectionMarkets.pmMarket })
+      .from(protectionMarkets)
+      .where(and(isNull(protectionMarkets.resolution), lte(protectionMarkets.endTs, new Date(now.getTime() - RESOLVER_LAG_ALERT_S * 1000))));
+    if (unresolved.length) await ctx.alert("resolver lag: markets past endTs still unresolved", { markets: unresolved.map((u) => u.m) }, "resolver-lag");
+    const stale = await stalePrices(ctx.db, ctx.sim, now);
+    if (stale.length) await ctx.alert("stale prices during a trading window", { stale }, "stale-prices");
   });
+  if (failed.length >= 3) await ctx.alert("worker jobs failing", { failed }, "jobs-failing").catch(() => {});
+  await heartbeat(ctx.redis, {
+    at: new Date().toISOString(),
+    tickMs: Date.now() - t0,
+    failedJobs: failed,
+    openTrades: (trades ?? []).filter((t) => t.data.state !== router.TradeState.Settled).length,
+  }).catch(() => {});
 }
 
 if (process.argv[1]?.endsWith("runner.ts") || process.argv[1]?.endsWith("runner.js")) {

@@ -50,3 +50,22 @@ describe("max-loss invariant", () => {
     expect(r.breaches[0]!.loss).toBe("51");
   });
 });
+
+import { keeperLag, KEEPER_LAG_ALERT_S } from "./ops.js";
+describe("keeper lag", () => {
+  it("flags only open perps past window close + the alert delay", () => {
+    const now = 1_000_000;
+    const t = (state: router.TradeState, windowClose: number) => trade({ state, windowClose: BigInt(windowClose) });
+    const lag = keeperLag(
+      [
+        t(router.TradeState.Open, now - KEEPER_LAG_ALERT_S - 1), // late
+        t(router.TradeState.Open, now - KEEPER_LAG_ALERT_S + 10), // still in grace
+        t(router.TradeState.ProtectionClaimed, now - 3600), // perp still open: late
+        t(router.TradeState.PerpClosed, now - 3600), // closed: fine
+        t(router.TradeState.Settled, now - 3600),
+      ],
+      now,
+    );
+    expect(lag).toHaveLength(2);
+  });
+});
