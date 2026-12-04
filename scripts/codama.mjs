@@ -1,0 +1,19 @@
+/* global console */
+// Generates @solana/kit clients for our Anchor programs into packages/sdk/src/generated.
+//   anchor build && node scripts/codama.mjs
+import { rootNodeFromAnchor } from "@codama/nodes-from-anchor";
+import { renderVisitor } from "@codama/renderers-js";
+import { createFromRoot, updateDefinedTypesVisitor } from "codama";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dirname, "..");
+for (const [program, dir] of [["desk_router", "router"], ["desk_perp_sim", "sim"]]) {
+  const idl = JSON.parse(readFileSync(path.join(root, "target/idl", `${program}.json`), "utf8"));
+  const codama = createFromRoot(rootNodeFromAnchor(idl));
+  // Codama names the Config account's encoder input `ConfigArgs`, which clashes with the
+  // router's instruction arg type of the same name. Rename ours in the client only.
+  if (program === "desk_router") codama.update(updateDefinedTypesVisitor({ configArgs: { name: "configParams" } }));
+  await codama.accept(renderVisitor(path.join(root, "packages/sdk"), { generatedFolder: `src/generated/${dir}`, syncPackageJson: false, importExtension: "js", kitImportStrategy: "rootOnly", formatCode: true }));
+  console.log(`${program} -> packages/sdk/src/generated/${dir}`);
+}
