@@ -91,3 +91,46 @@ export const HOUR_DEFAULTS = {
   hourlyAmountPresetsUsd: [5, 10, 20, 50] as const,
   refundedAmountPresetsUsd: [20, 50, 100] as const,
 } as const;
+
+/**
+ * Refund-level distance per symbol, bps of the hour's open (PRD v2 §3.2.2). Off-hours the
+ * worker caps it at 0.8 × the session bound so the level can still be touched.
+ */
+export const REFUND_DISTANCE_BPS: Record<string, number> = {
+  NVDA: 400,
+  TSLA: 500,
+  MU: 500,
+  SKHY: 600,
+  GOLD: 250,
+  WTIOIL: 350,
+  USDJPY: 60,
+};
+export const DEFAULT_REFUND_DISTANCE_BPS = 400;
+
+/**
+ * Typical one-hour move (σ, bps) per symbol during the session, for the touch-market prior
+ * only (the pool reprices with trades). Closed sessions use CLOSED_SIGMA_FACTOR of it.
+ */
+export const HOURLY_SIGMA_BPS: Record<string, number> = {
+  NVDA: 110,
+  TSLA: 150,
+  MU: 140,
+  SKHY: 150,
+  GOLD: 30,
+  WTIOIL: 60,
+  USDJPY: 12,
+};
+export const DEFAULT_HOURLY_SIGMA_BPS = 100;
+export const CLOSED_SIGMA_FACTOR = 0.3;
+
+export const REFUND_DEFAULTS = {
+  /** Refund size R as a share of margin, bps (§3.2.3 step 3). */
+  refundShareBps: 6_000,
+  /** Refuse when the level is within mm + this of entry (§3.2.3 step 1). */
+  epsBps: 10,
+  /** Touch-market seed (§3.2.6). */
+  seedUsd: 50,
+} as const;
+
+/** The API stops quoting Hourly this long before end_ts, so a signed tx still lands before the router's cutoff. */
+export const HOURLY_QUOTE_CUTOFF_S = HOUR_DEFAULTS.hourlyCutoffS + 30;

@@ -20,6 +20,7 @@ import { indexPricePosts } from "./price-indexer.js";
 import { hourCreator } from "./hours/creator.js";
 import { lpReclaimer, lpWithdrawer } from "./hours/lp.js";
 import { hourResolver } from "./hours/resolver.js";
+import { hourClaimer, hourInvariants, hourPositions } from "./hours/settle.js";
 import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
 import { claimer, invariantChecker, keeper, liquidator, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
@@ -113,7 +114,17 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
   }
   if (hoursOn) {
     await step("hour-resolver", () => hourResolver(ctx));
+    await step("hour-claimer", async () => hourClaimer(ctx, await hourPositions(ctx.routerProgram)));
     await step("lp-reclaimer", () => lpReclaimer(ctx));
+    // I1–I3 + vault report, merged into the /invariants report (ok = no breaches of any kind).
+    await step("hour-invariants", async () => {
+      const r = await hourInvariants(ctx); // fresh read: the claimer just paid positions
+      for (const b of r.breaches) await ctx.alert(`invariant ${b.invariant} breached`, { ...b }, `hour-${b.invariant}-${b.id}`);
+      const raw = await ctx.redis.get(INVARIANT_KEY);
+      const base = raw ? (JSON.parse(raw) as { breaches?: unknown[]; hours?: unknown }) : { breaches: [] };
+      const v1 = ((base.breaches ?? []) as { invariant?: string }[]).filter((b) => !b.invariant);
+      await ctx.redis.set(INVARIANT_KEY, JSON.stringify({ ...base, breaches: [...v1, ...r.breaches], hours: r }));
+    });
   }
 
   // Every landed price post (relay + user txs) into price_posts: the evidence base for

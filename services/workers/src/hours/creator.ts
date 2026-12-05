@@ -102,6 +102,9 @@ export async function hourCreator(ctx: HourCtx): Promise<{ created: string[]; sk
   await reconcile(ctx);
   const nowS = Math.floor(ctx.now().getTime() / 1000);
   const startS = Math.floor(nowS / HOUR_LEN_S) * HOUR_LEN_S;
+  // Bounded runs (V3/V5 checks): no hours starting at or after this time.
+  const until = process.env.HOURS_CREATE_UNTIL ? Date.parse(process.env.HOURS_CREATE_UNTIL) / 1000 : Infinity;
+  if (startS >= until) return { created: [], skipped: [] };
   const ids = HOURLY_SYMBOLS.map((s) => hourId(s, startS));
   const existing = new Set((await ctx.db.select({ id: hours.id }).from(hours).where(inArray(hours.id, ids))).map((r) => r.id));
   const plan = dueHours({ nowS, symbols: HOURLY_SYMBOLS, existing, lenS: HOUR_LEN_S, maxLateS: CREATE_MAX_LATE_S });

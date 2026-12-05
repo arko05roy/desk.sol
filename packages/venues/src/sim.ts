@@ -326,4 +326,35 @@ export class SimClient {
     });
     return out;
   }
+
+  /**
+   * The sim's `PositionClosed` events in a landed transaction (from its logs, including
+   * CPIs). `liquidated` is the only on-chain record that a position was liquidated.
+   */
+  decodePositionClosed(tx: VersionedTransactionResponse): DecodedPositionClosed[] {
+    const parser = new anchor.EventParser(this.program.programId, new anchor.BorshCoder(this.program.idl as Idl));
+    const out: DecodedPositionClosed[] = [];
+    for (const ev of parser.parseLogs(tx.meta?.logMessages ?? [])) {
+      if (ev.name !== "PositionClosed" && ev.name !== "positionClosed") continue;
+      const d = ev.data as Record<string, BN | PublicKey | boolean>;
+      out.push({
+        position: d.position as PublicKey,
+        owner: d.owner as PublicKey,
+        exitPriceE8: big((d.exit_price_e8 ?? d.exitPriceE8) as BN),
+        pnl: BigInt(((d.pnl as BN) ?? 0).toString()),
+        payout: big(d.payout as BN),
+        liquidated: d.liquidated as boolean,
+      });
+    }
+    return out;
+  }
+}
+
+export interface DecodedPositionClosed {
+  position: PublicKey;
+  owner: PublicKey;
+  exitPriceE8: bigint;
+  pnl: bigint;
+  payout: bigint;
+  liquidated: boolean;
 }
