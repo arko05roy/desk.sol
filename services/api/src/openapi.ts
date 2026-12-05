@@ -190,6 +190,13 @@ export function buildOpenApi() {
           responses: { 200: ok("PositionList"), 400: err("user is required") },
         },
       },
+      "/positions/{id}": {
+        get: {
+          summary: "One Hourly position or refunded trade, reconciled with the chain",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+          responses: { 200: ok("PositionView"), 404: err("no such position") },
+        },
+      },
       "/vault": { get: { summary: "Public vault report: LP P&L and fees per symbol, session and weekend", responses: { 200: ok("VaultReport"), 503: err("No report yet") } } },
       "/resolutions": {
         get: {

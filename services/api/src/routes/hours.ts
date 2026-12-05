@@ -745,6 +745,17 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     return { positions: out };
   });
 
+  app.get<{ Params: { id: string } }>("/positions/:id", async (req, reply) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return reply.code(404).send({ error: "no such position" });
+    const [r] = await deps.db
+      .select({ p: hourPositions, h: hours })
+      .from(hourPositions)
+      .innerJoin(hours, eq(hours.id, hourPositions.hourId))
+      .where(eq(hourPositions.id, req.params.id));
+    if (!r || r.p.state === "QUOTED") return reply.code(404).send({ error: "no such position" });
+    return positionView(await reconcilePosition(deps, r.p, r.h).catch(() => r.p), r.h);
+  });
+
   app.get("/vault", async (_req, reply) => {
     const raw = await deps.redis.get(INVARIANT_KEY);
     const r = raw ? (JSON.parse(raw) as { hours?: { checkedAt: string; vault: object } }) : null;

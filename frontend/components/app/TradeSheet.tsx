@@ -9,9 +9,10 @@ import { moveBps, pct, price, toUsd, usd, usdBase, usdShort, weekday, shortDate,
 import { useNow } from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
+import { failText } from "@/lib/fail";
 import { protectionFor, shortName, Ticker } from "./moment-ui";
 
-const ATTEST = "desk.attest";
+export const ATTEST = "desk.attest";
 type Step = "build" | "sign" | "send" | "record";
 const STEPS: { id: Step; label: string }[] = [
   { id: "build", label: "Preparing your trade" },
@@ -19,17 +20,6 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "send", label: "Sending to Solana" },
   { id: "record", label: "Recording it" },
 ];
-
-/** Wallet and RPC errors, in plain words. Nothing is charged unless the transaction lands. */
-function failText(e: unknown): string {
-  if (e instanceof DeskApiError) return e.message;
-  const msg = String((e as Error)?.message ?? e).toLowerCase();
-  if (msg.includes("reject") || msg.includes("denied") || msg.includes("cancel")) return "You cancelled in your wallet. Nothing was charged.";
-  if (msg.includes("prior credit") || msg.includes("insufficient funds for fee") || msg.includes("insufficient lamports"))
-    return "Your wallet needs a little SOL for network fees. Add funds and try again.";
-  if (msg.includes("blockhash")) return "That took too long to sign. Nothing was charged. Try again?";
-  return "That didn't go through. Nothing was charged. Try again?";
-}
 
 export function TradeSheet({ m, px }: { m: MomentView; px: number | null }) {
   const w = useWallet();
@@ -342,7 +332,7 @@ function reasonOf(q: Quote, m?: MomentView) {
  * A card taller than the window pins by its bottom edge instead, so the button is never cut off.
  */
 const NAV = 88;
-function Glass({ title, sub, symbol, px, children }: { title: string; sub: string; symbol: string; px: number | null; children: ReactNode }) {
+export function Glass({ title, sub, symbol, px, children }: { title: string; sub: string; symbol: string; px: number | null; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLElement>(null);
   const [docked, setDocked] = useState(false);

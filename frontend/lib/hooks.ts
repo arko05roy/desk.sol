@@ -1,6 +1,6 @@
 "use client";
 
-import type { LiveMessage, MomentDetail, MomentView, TradeView } from "@desk/shared";
+import type { HourDetail, HourLiveMessage, HourView, LiveMessage, MomentDetail, MomentView, PositionView, TradeView } from "@desk/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { balances } from "./rpc";
@@ -94,13 +94,13 @@ export function useLive(symbol: string | null, momentId: string | null, tradeId?
         return [...xs.slice(-899), { t, price }];
       });
 
-    const onMsg = (m: LiveMessage) => {
+    const onMsg = (m: LiveMessage | HourLiveMessage) => {
       got = true;
       setMode("live");
       if (m.type === "prices") {
         const p = m.prices.find((x) => x.symbol === symbol);
         if (p) push(p.price, p.publishTs);
-      } else setTrade(m.trade);
+      } else if (m.type === "trade") setTrade(m.trade);
     };
 
     const startPolling = () => {
@@ -134,4 +134,77 @@ export function useLive(symbol: string | null, momentId: string | null, tradeId?
   }, [symbol, momentId, tradeId]);
 
   return { ticks, trade, mode };
+}
+
+/* ── v2: Hourly and refunded trades ── */
+
+export const useHours = () => useResource<HourView[]>("hours", () => api.hours(), 15_000);
+export const useHour = (id: string | null) => useResource<HourDetail>(id ? `hour:${id}` : null, () => api.hour(id!), 10_000);
+export const usePositions = (user: string | null) =>
+  useResource<PositionView[]>(user ? `positions:${user}` : null, () => api.positions(user!), 10_000);
+export const usePosition = (id: string | null) => useResource<PositionView>(id ? `position:${id}` : null, () => api.position(id!), 5000);
+
+export type HourLive = { ticks: Tick[]; up: number | null; down: number | null; secondsLeft: number | null; mode: "connecting" | "live" | "polling" };
+
+/**
+ * One hour, live: the symbol's prices plus the hour's Up/Down pool prices and countdown over
+ * WS /live. Falls back to polling the hour every 2 s, like useLive.
+ */
+export function useHourLive(symbol: string | null, hourId: string | null): HourLive {
+  // Ticks are kept per hour, so switching hours never shows the previous hour's line.
+  const [series, setSeries] = useState<{ hourId: string | null; ticks: Tick[] }>({ hourId: null, ticks: [] });
+  const [pool, setPool] = useState<{ up: number | null; down: number | null; secondsLeft: number | null }>({ up: null, down: null, secondsLeft: null });
+  const [mode, setMode] = useState<HourLive["mode"]>("connecting");
+
+  useEffect(() => {
+    if (!symbol || !hourId) return;
+    let closed = false;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    let got = false;
+    const push = (price: number, publishTs: number) =>
+      setSeries((cur) => {
+        const xs = cur.hourId === hourId ? cur.ticks : [];
+        const t = publishTs * 1000;
+        if (xs.length && xs[xs.length - 1]!.t >= t) return cur.hourId === hourId ? cur : { hourId, ticks: xs };
+        return { hourId, ticks: [...xs.slice(-1799), { t, price }] };
+      });
+
+    const onMsg = (m: LiveMessage | HourLiveMessage) => {
+      got = true;
+      setMode("live");
+      if (m.type === "prices") {
+        const p = m.prices.find((x) => x.symbol === symbol);
+        if (p) push(p.price, p.publishTs);
+      } else if (m.type === "hour" && m.hourId === hourId) setPool({ up: m.upPrice, down: m.downPrice, secondsLeft: m.secondsLeft });
+    };
+
+    const startPolling = () => {
+      if (closed || poll) return;
+      setMode("polling");
+      const run = async () => {
+        const h = await api.hour(hourId).catch(() => null);
+        if (!h || closed) return;
+        if (h.price) push(h.price.value, h.price.publishTs);
+        setPool({ up: h.upPrice, down: h.downPrice, secondsLeft: Math.max(0, Math.round((new Date(h.endTs).getTime() - Date.now()) / 1000)) });
+      };
+      void run();
+      poll = setInterval(run, 2000);
+    };
+
+    let stop: () => void = () => {};
+    try {
+      stop = api.live({ symbols: [symbol], hour: hourId }, onMsg);
+    } catch {
+      startPolling();
+    }
+    const watchdog = setTimeout(() => !got && (stop(), startPolling()), 5000);
+    return () => {
+      closed = true;
+      clearTimeout(watchdog);
+      if (poll) clearInterval(poll);
+      stop();
+    };
+  }, [symbol, hourId]);
+
+  return { ticks: series.hourId === hourId ? series.ticks : [], ...pool, mode };
 }

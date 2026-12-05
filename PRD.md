@@ -283,6 +283,7 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 
 ### Phase V6: Frontend (untested per owner instruction)
 - **V6.1** timeline home · **V6.2** Hourly sheet · **V6.3** refunded tab · **V6.4** live/result/your-trades updates · **V6.5** copy pass · **V6.6** `next build` passes.
+  - ✅ 2026-12-05, **untested in a browser** (owner checks by hand). `/app` = Timeline (`components/app/Timeline.tsx`): a row per symbol with live price, open, Up/Down in ¢ per $1, state and session label, then a strip of the next 6 hours. `/app/h/[hourId]` (`HourScreen.tsx`): chart with the open and refund-level lines, rule disclosure, and `HourSheet.tsx` with "Hourly" and "With leverage" tabs. The leverage tab shows the refund amount in Signal and the refund cost, prepares the touch market inside the take flow when needed, and shows the cutoff notice. Live and result screens are at `/app/p/[id]` (`PositionScreen.tsx`), a new route instead of reusing `/app/t/[id]` because positions and v1 trades are different records. It covers the liquidated-refund-lands state and brand.md §8 result lines, with a "Next hour" link. Your trades lists both kinds. v1 earnings are at `/app/earnings` and `/app/m/[id]`, only with `NEXT_PUBLIC_EVENTS_ENABLED=1`. API addition: `GET /positions/:id`. Copy pass: no "bet / insurance / guarantee / margin / stake" in v2 UI. `next build` green.
 
 ### Phase V7: Devnet launch
 - **V7.1** run 7 × 24 on 3 symbols for one full week including a weekend and a Sunday reopen; watch the vault report.

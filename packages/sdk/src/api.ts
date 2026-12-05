@@ -94,6 +94,7 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
     buildRefunded: (req: BuildPositionRequest) => call<BuildPositionResponse>("POST", "/refunded/build", req),
     positionSubmitted: (positionId: string, signature: string) =>
       call<PositionView>("POST", `/positions/${enc(positionId)}/submitted`, { signature }),
+    position: (id: string) => call<PositionView>("GET", `/positions/${enc(id)}`),
     positions: (user: string) => call<{ positions: PositionView[] }>("GET", `/positions?user=${enc(user)}`).then((r) => r.positions),
     vault: () => call<VaultReport>("GET", "/vault"),
 

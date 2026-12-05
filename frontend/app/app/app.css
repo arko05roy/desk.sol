@@ -578,3 +578,54 @@ body:has(.app) { --gutter: 0px; }
   .stage, .stage-id { transition: none; }
   .stage::after { display: none; }
 }
+
+/* ── v2: Hourly and refunded trades (PRD v2 §8). Signal (brand.md §9) marks the refund
+   amount and the primary action; rise / fall still only mean direction and P&L. ── */
+:root { --signal: #c6f432; --signal-bg: rgb(198 244 50 / 0.12); }
+.sig { color: var(--signal); }
+.abtn-signal { background: var(--signal); color: #11140a; }
+@media (hover: hover) { .abtn-signal:hover:not(:disabled) { background: #d4fa5c; } }
+.glass .take.abtn-signal:not(:disabled) { background: linear-gradient(180deg, #d4fa5c, #a9d322); color: #11140a; text-shadow: none; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -1px 0 rgb(0 0 0 / 0.2), 0 12px 28px -12px rgb(198 244 50 / 0.6); }
+@media (hover: hover) { .glass .take.abtn-signal:hover:not(:disabled) { background: linear-gradient(180deg, #ddfc77, #b4dc33); } }
+
+.htabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: rgb(231 233 214 / 0.05); box-shadow: inset 0 0 0 1px var(--line); }
+.htabs button { min-height: 38px; border: 0; border-radius: 7px; background: transparent; color: var(--paper-2); font: 500 0.92rem var(--font-sans); cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+.htabs button[aria-selected="true"] { background: rgb(231 233 214 / 0.12); color: var(--paper); }
+@media (hover: hover) { .htabs button:hover:not([aria-selected="true"]) { color: var(--paper); } }
+
+.hl-title { align-items: end; }
+.hl-title p { margin-top: 6px; font-size: 0.95rem; }
+.hl-clock { display: grid; gap: 4px; justify-items: end; }
+.hl-clock .v { font-size: 1.6rem; letter-spacing: -0.02em; }
+.hl { display: grid; border-top: 1px solid var(--line); }
+.hl-row { padding: 6px 0 16px; border-bottom: 1px solid var(--line); }
+.hl-main { display: grid; grid-template-columns: minmax(0, 1.6fr) 120px 120px 150px minmax(0, 1.6fr) auto; align-items: center; gap: 16px; color: inherit; text-decoration: none; }
+.hl-main-idle { grid-template-columns: minmax(0, 1fr) auto; }
+.hl-main-idle .why { font-size: 0.85rem; color: var(--ash); }
+.hl-cell { display: grid; gap: 3px; }
+.hl-cell .label { font-size: 0.65rem; }
+.hl-cell .v { font-size: 1rem; }
+.hl-cell .s { font-size: 0.76rem; color: var(--ash); }
+.hl-sides { grid-template-columns: 1fr 1fr; gap: 10px; }
+.hl-side { display: grid; gap: 3px; }
+.hl-side .label { color: inherit; opacity: 0.8; }
+.hl-label { color: var(--warn) !important; }
+@media (hover: hover) { .hl-main:hover .mrow-go { background: rgb(231 233 214 / 0.07); transform: translateX(2px); color: var(--paper); } }
+.hl-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.hl-strip li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: rgb(231 233 214 / 0.035); font-size: 0.8rem; }
+.hl-strip li .num { color: var(--paper); }
+.hl-strip-note { color: var(--ash); font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-strip li[data-session="CLOSED"] .hl-strip-note { color: var(--paper-2); }
+.hl-strip li[data-session="REOPEN"] .hl-strip-note { color: var(--warn); }
+@media (max-width: 1080px) {
+  .hl-main { grid-template-columns: minmax(0, 1fr) 110px 110px auto; }
+  .hl-sides { display: none; }
+  .hl-main .mrow-status { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; padding-bottom: 6px; }
+}
+@media (max-width: 640px) {
+  .hl-main { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .hl-main > .hl-cell:nth-of-type(2) { display: none; }
+  .hl-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hl-clock .v { font-size: 1.25rem; }
+}
+.tbl-h { margin: 40px 0 12px; font-size: 1.1rem; font-weight: 500; letter-spacing: -0.01em; }

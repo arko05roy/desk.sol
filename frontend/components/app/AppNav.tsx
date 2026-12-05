@@ -9,14 +9,20 @@ import { shortAddr, usd } from "@/lib/format";
 import { useBalances } from "@/lib/hooks";
 import { useWallet } from "@/lib/wallet";
 import { Dialog } from "./Dialog";
+import { EVENTS_ENABLED } from "./hour-ui";
 
 const LINKS = [
-  { href: "/app", label: "This week" },
+  { href: "/app", label: "This hour" },
+  ...(EVENTS_ENABLED ? [{ href: "/app/earnings", label: "Earnings" }] : []),
   { href: "/app/trades", label: "Your trades" },
 ];
 
 const isActive = (path: string | null, href: string) =>
-  href === "/app" ? path === "/app" || !!path?.startsWith("/app/m/") : !!path?.startsWith(href) || (href === "/app/trades" && !!path?.startsWith("/app/t/"));
+  href === "/app"
+    ? path === "/app" || !!path?.startsWith("/app/h/")
+    : href === "/app/earnings"
+      ? !!path?.startsWith("/app/earnings") || !!path?.startsWith("/app/m/")
+      : !!path?.startsWith(href) || !!path?.startsWith("/app/t/") || !!path?.startsWith("/app/p/");
 
 /** Static shell for the prerender; the live nav (with the current page marked) replaces it. */
 export function AppNavShell() {

@@ -1,10 +1,10 @@
 import { Suspense } from "react";
-import { Calendar, CalendarSkeleton } from "@/components/app/Calendar";
+import { Timeline, TimelinePageSkeleton } from "@/components/app/Timeline";
 
-export default function ThisWeek() {
+export default function ThisHour() {
   return (
-    <Suspense fallback={<CalendarSkeleton />}>
-      <Calendar />
+    <Suspense fallback={<TimelinePageSkeleton />}>
+      <Timeline />
     </Suspense>
   );
 }

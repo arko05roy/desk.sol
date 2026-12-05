@@ -1,0 +1,68 @@
+import type { HourView, PositionView } from "@desk/shared";
+import { span } from "@/lib/format";
+
+/** v1 earnings moments stay reachable only with this flag (PRD v2 §8). */
+export const EVENTS_ENABLED = process.env.NEXT_PUBLIC_EVENTS_ENABLED === "1";
+
+const NAMES: Record<string, string> = { NVDA: "NVIDIA", GOLD: "Gold", SKHY: "SK hynix", TSLA: "Tesla", AAPL: "Apple", WTIOIL: "Oil" };
+/** "NVIDIA", "Gold": what a sentence calls the asset. */
+export const assetName = (symbol: string) => NAMES[symbol] ?? symbol;
+
+const clockFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+/** "18:00" on the viewer's own clock. */
+export const clock = (iso: string | number) => clockFmt.format(new Date(iso));
+/** "18:00–19:00" */
+export const hourRange = (h: Pick<HourView, "hourStart" | "endTs">) => `${clock(h.hourStart)}–${clock(h.endTs)}`;
+
+/** Pool price 0–1 as cents per $1 back: "51¢". */
+export const cents = (p: number | null) => (p === null ? "n/a" : `${Math.round(p * 100)}¢`);
+
+/** Server reasons name UTC times ("opens at 18:00 UTC"); show them on the viewer's clock. */
+export function localReason(reason: string | null): string | null {
+  if (!reason) return null;
+  return reason.replace(/(\d{2}):(\d{2}) UTC/g, (_, hh: string, mm: string) => {
+    const d = new Date();
+    d.setUTCHours(Number(hh), Number(mm), 0, 0);
+    return clock(d.getTime());
+  });
+}
+
+export type HourState = { label: string; tone: "open" | "live" | "wait" | "warn" | "bad"; why: string | null };
+
+export function hourState(h: HourView, now: number): HourState {
+  const end = new Date(h.endTs).getTime();
+  const cutoff = new Date(h.cutoffTs).getTime();
+  if (h.status === "SKIPPED") return { label: "No market", tone: "wait", why: localReason(h.reason) };
+  if (h.status === "RESOLVED")
+    return { label: h.result === "UP" ? "Closed up" : h.result === "DOWN" ? "Closed down" : "Settled", tone: "wait", why: null };
+  if (h.status === "UPCOMING") return { label: `Opens ${clock(h.hourStart)}`, tone: "wait", why: h.busyLabel ?? h.sessionLabel };
+  if (h.status === "CLOSING" || now >= cutoff)
+    return { label: "Settling", tone: "wait", why: now < end ? `Trading closed. Settles at ${clock(h.endTs)}.` : "Settling now." };
+  if (h.tradable) return { label: "Open", tone: "open", why: `Trading closes in ${span(cutoff - now)}.` };
+  return { label: "Open", tone: "warn", why: localReason(h.reason) };
+}
+
+export function HourPill({ s }: { s: HourState }) {
+  return (
+    <span className={`pill pill-${s.tone}`}>
+      <i aria-hidden="true" />
+      {s.label}
+    </span>
+  );
+}
+
+export const POSITION_STATE: Record<PositionView["state"], [string, string]> = {
+  QUOTED: ["Confirming", "pill-wait"],
+  SIGNED: ["Confirming", "pill-wait"],
+  LIVE: ["Live", "pill-live"],
+  CLOSING: ["Settling", "pill-wait"],
+  SETTLED: ["Settled", "pill-wait"],
+  FAILED: ["Didn't go through", "pill-bad"],
+};
+
+/** The hour a symbol is trading now (or settling), else its most recent one. */
+export function currentHour(hours: HourView[], symbol: string, now: number): HourView | null {
+  const mine = hours.filter((h) => h.symbol === symbol).sort((a, b) => a.hourStart.localeCompare(b.hourStart));
+  const live = mine.find((h) => new Date(h.hourStart).getTime() <= now && now < new Date(h.endTs).getTime() && h.status !== "UPCOMING");
+  return live ?? mine.filter((h) => new Date(h.hourStart).getTime() <= now).at(-1) ?? null;
+}

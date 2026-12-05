@@ -1004,6 +1004,44 @@
         }
       }
     },
+    "/positions/{id}": {
+      "get": {
+        "summary": "One Hourly position or refunded trade, reconciled with the chain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vault": {
       "get": {
         "summary": "Public vault report: LP P&L and fees per symbol, session and weekend",
