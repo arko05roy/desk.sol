@@ -8,7 +8,7 @@ use desk_perp_sim::{
     accounts as sim_acc, instruction as sim_ix, MarketParams, PriceSource, RelayPrice, SimPosition,
 };
 use desk_spot::{accounts as spot_acc, instruction as spot_ix, InitSymbolArgs};
-use desk_vault::{accounts as acc, instruction as ix, ConfigArgs, Depositor, Vault};
+use desk_vault::{accounts as acc, instruction as ix, ConfigArgs, Depositor, SeedRecord, Vault};
 use litesvm::LiteSVM;
 use litesvm_token::{
     get_spl_account, spl_token::state::Account as TokenAccount, CreateAssociatedTokenAccount,
@@ -460,7 +460,7 @@ impl Env {
         });
         desk_vault::nav::nav(
             self.t22_bal(&self.tokens),
-            self.usdc_bal(&self.buffer),
+            self.usdc_bal(&self.buffer) + self.vault_state().seeded_out,
             short,
             px,
         )
@@ -771,4 +771,395 @@ fn guards() {
         )
         .unwrap_err();
     assert!(err.contains("VaultCap"), "{err}");
+}
+
+// ─── S3: the vault seeds a touch market and pays its refunds ─────────────────────────────
+
+const PM: Pubkey = desk_vault::PM_PROGRAM;
+const MPL: Pubkey = Pubkey::from_str_const("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+const DAO: Pubkey = Pubkey::from_str_const("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
+const RENT: Pubkey = Pubkey::from_str_const("SysvarRent111111111111111111111111111111111");
+const CU: Pubkey = Pubkey::from_str_const("ComputeBudget111111111111111111111111111111");
+
+fn cu(units: u32) -> Instruction {
+    let mut data = vec![2u8];
+    data.extend_from_slice(&units.to_le_bytes());
+    Instruction {
+        program_id: CU,
+        accounts: vec![],
+        data,
+    }
+}
+fn d(h: [u8; 8], args: &[&[u8]]) -> Vec<u8> {
+    let mut v = h.to_vec();
+    for a in args {
+        v.extend_from_slice(a);
+    }
+    v
+}
+
+struct Touch {
+    market: Pubkey,
+    yes: Pubkey,
+    no: Pubkey,
+    pm_vault: Pubkey,
+    lp: Pubkey,
+    lp_usdc: Pubkey,
+    lp_yes: Pubkey,
+    lp_no: Pubkey,
+    lp_pos: Pubkey,
+}
+
+impl Env {
+    fn ensure_ata(&mut self, owner: &Pubkey, mint: &Pubkey) -> Pubkey {
+        let a = self.admin.insecure_clone();
+        let addr = ata(owner, mint, &TOKEN);
+        if self.svm.get_account(&addr).is_none() {
+            CreateAssociatedTokenAccount::new(&mut self.svm, &a, mint)
+                .owner(owner)
+                .send()
+                .unwrap();
+        }
+        addr
+    }
+
+    fn touch(&mut self, id: u64, end_ts: i64) -> Touch {
+        self.svm
+            .add_program_from_file(PM, root("tests/fixtures/pm_amm.so"))
+            .unwrap();
+        self.svm
+            .add_program_from_file(MPL, root("tests/fixtures/mpl_token_metadata.so"))
+            .unwrap();
+        let a = self.admin.insecure_clone();
+        let market = pda(&[b"market", &id.to_le_bytes()], &PM);
+        let yes = pda(&[b"yes_mint", market.as_ref()], &PM);
+        let no = pda(&[b"no_mint", market.as_ref()], &PM);
+        let pm_vault = pda(&[b"vault", market.as_ref()], &PM);
+        let meta = |m: &Pubkey| pda(&[b"metadata", MPL.as_ref(), m.as_ref()], &MPL);
+        let name = "NVDA touch up";
+        let init = Instruction {
+            program_id: PM,
+            accounts: vec![
+                AccountMeta::new(a.pubkey(), true),
+                AccountMeta::new(market, false),
+                AccountMeta::new_readonly(self.usdc, false),
+                AccountMeta::new(yes, false),
+                AccountMeta::new(no, false),
+                AccountMeta::new(pm_vault, false),
+                AccountMeta::new(meta(&yes), false),
+                AccountMeta::new(meta(&no), false),
+                AccountMeta::new_readonly(MPL, false),
+                AccountMeta::new_readonly(SYSTEM, false),
+                AccountMeta::new_readonly(TOKEN, false),
+                AccountMeta::new_readonly(RENT, false),
+            ],
+            data: d(
+                [35, 35, 189, 193, 155, 48, 170, 203],
+                &[
+                    &id.to_le_bytes(),
+                    &end_ts.to_le_bytes(),
+                    &(name.len() as u32).to_le_bytes(),
+                    name.as_bytes(),
+                    &1_500u16.to_le_bytes(),
+                ],
+            ),
+        };
+        self.send(&[cu(1_400_000), init], &[&a]).unwrap();
+        let lp = pda(&[b"lp", self.vault.as_ref()], &VLT);
+        self.svm.airdrop(&lp, 100_000_000).unwrap();
+        let usdc = self.usdc;
+        let t = Touch {
+            market,
+            yes,
+            no,
+            pm_vault,
+            lp,
+            lp_usdc: self.ensure_ata(&lp, &usdc),
+            lp_yes: self.ensure_ata(&lp, &yes),
+            lp_no: self.ensure_ata(&lp, &no),
+            lp_pos: pda(&[b"lp", market.as_ref(), lp.as_ref()], &PM),
+        };
+        for o in [DAO, a.pubkey()] {
+            self.ensure_ata(&o, &usdc);
+        }
+        t
+    }
+
+    fn pm_lp(&mut self, t: &Touch, data: Vec<u8>, rest: Vec<AccountMeta>) -> Result<u64, String> {
+        let a = self.admin.insecure_clone();
+        let mut metas = acc::PmLp {
+            keeper: a.pubkey(),
+            config: pda(&[b"config"], &VLT),
+            vault: self.vault,
+            lp: t.lp,
+            record: pda(&[b"seed", self.vault.as_ref(), t.market.as_ref()], &VLT),
+            market: t.market,
+            buffer: self.buffer,
+            lp_usdc: t.lp_usdc,
+            usdc_mint: self.usdc,
+            pm_program: PM,
+            token_program: TOKEN,
+            system_program: SYSTEM,
+        }
+        .to_account_metas(None);
+        metas.extend(rest);
+        let ixn = Instruction {
+            program_id: VLT,
+            accounts: metas,
+            data: ix::PmLp { data }.data(),
+        };
+        self.send(&[cu(1_400_000), ixn], &[&a])
+    }
+
+    fn lp_shares(&self, t: &Touch) -> u128 {
+        self.svm.get_account(&t.lp_pos).map_or(0, |x| {
+            u128::from_le_bytes(x.data[72..88].try_into().unwrap())
+        })
+    }
+
+    fn record(&self, t: &Touch) -> Option<SeedRecord> {
+        let r = pda(&[b"seed", self.vault.as_ref(), t.market.as_ref()], &VLT);
+        self.svm
+            .get_account(&r)
+            .filter(|x| !x.data.is_empty())
+            .map(|x| SeedRecord::try_deserialize(&mut &x.data[..]).unwrap())
+    }
+}
+
+#[test]
+fn vault_seeds_touch_market_and_pays_refund() {
+    let mut e = Env::new();
+    // The desk funds the buffer: $300.
+    let desk = e.user(300 * USDC);
+    e.user_op(
+        &desk,
+        ix::DepositUsdc {
+            amount: 300 * USDC,
+            min_shares: 1,
+        }
+        .data(),
+        PX,
+    )
+    .unwrap();
+    let buf0 = e.usdc_bal(&e.buffer);
+    let nav0 = e.nav(PX);
+
+    let end = e.now() + 3_600;
+    let t = e.touch(7, end);
+    let lp_rest = |t: &Touch, e: &Env| {
+        vec![
+            AccountMeta::new(t.lp, false),
+            AccountMeta::new(t.market, false),
+            AccountMeta::new_readonly(e.usdc, false),
+            AccountMeta::new(t.pm_vault, false),
+            AccountMeta::new(t.lp_usdc, false),
+            AccountMeta::new(t.lp_pos, false),
+            AccountMeta::new_readonly(SYSTEM, false),
+            AccountMeta::new_readonly(TOKEN, false),
+        ]
+    };
+
+    // Seed $50 from the buffer.
+    let seed = 50 * USDC;
+    let cu_dep = e
+        .pm_lp(
+            &t,
+            d([245, 99, 59, 25, 151, 71, 233, 249], &[&seed.to_le_bytes()]),
+            lp_rest(&t, &e),
+        )
+        .unwrap();
+    println!("pm_lp deposit_liquidity: {cu_dep} CU");
+    assert_eq!(e.usdc_bal(&e.buffer), buf0 - seed);
+    assert_eq!(e.vault_state().seeded_out, seed);
+    assert_eq!(e.nav(PX), nav0, "NAV counts the seed at cost");
+    assert!(e.lp_shares(&t) > 0);
+
+    // A refunded trader buys $20 of YES (the touch).
+    let trader = e.user(20 * USDC);
+    let usdc = e.usdc;
+    let t_yes = e.ensure_ata(&trader.kp.pubkey(), &t.yes);
+    let t_no = e.ensure_ata(&trader.kp.pubkey(), &t.no);
+    let swap = Instruction {
+        program_id: PM,
+        accounts: vec![
+            AccountMeta::new(trader.kp.pubkey(), true),
+            AccountMeta::new(t.market, false),
+            AccountMeta::new_readonly(usdc, false),
+            AccountMeta::new(t.yes, false),
+            AccountMeta::new(t.no, false),
+            AccountMeta::new(t.pm_vault, false),
+            AccountMeta::new(trader.usdc, false),
+            AccountMeta::new(t_yes, false),
+            AccountMeta::new(t_no, false),
+            AccountMeta::new(ata(&DAO, &usdc, &TOKEN), false),
+            AccountMeta::new(ata(&e.admin.pubkey(), &usdc, &TOKEN), false),
+            AccountMeta::new_readonly(TOKEN, false),
+        ],
+        data: d(
+            [248, 198, 158, 145, 225, 117, 135, 200],
+            &[&[0u8], &(20 * USDC).to_le_bytes(), &1u64.to_le_bytes()],
+        ),
+    };
+    let tk = trader.kp.insecure_clone();
+    e.send(&[cu(1_400_000), swap], &[&tk]).unwrap();
+
+    // Before the end: withdraw the LP, redeem matched pairs (the LP withdrawer's step).
+    let shares = e.lp_shares(&t);
+    let wd_rest = vec![
+        AccountMeta::new(t.lp, false),
+        AccountMeta::new(t.market, false),
+        AccountMeta::new_readonly(usdc, false),
+        AccountMeta::new(t.yes, false),
+        AccountMeta::new(t.no, false),
+        AccountMeta::new(t.lp_pos, false),
+        AccountMeta::new(t.lp_yes, false),
+        AccountMeta::new(t.lp_no, false),
+        AccountMeta::new_readonly(TOKEN, false),
+    ];
+    e.pm_lp(
+        &t,
+        d(
+            [149, 158, 33, 185, 47, 243, 253, 31],
+            &[&shares.to_le_bytes()],
+        ),
+        wd_rest,
+    )
+    .unwrap();
+    let redeem_rest = |t: &Touch, e: &Env| {
+        vec![
+            AccountMeta::new(t.lp, false),
+            AccountMeta::new_readonly(t.market, false),
+            AccountMeta::new_readonly(e.usdc, false),
+            AccountMeta::new(t.yes, false),
+            AccountMeta::new(t.no, false),
+            AccountMeta::new(t.pm_vault, false),
+            AccountMeta::new(t.lp_yes, false),
+            AccountMeta::new(t.lp_no, false),
+            AccountMeta::new(t.lp_usdc, false),
+            AccountMeta::new_readonly(TOKEN, false),
+        ]
+    };
+    let (y, n) = (e.usdc_bal(&t.lp_yes), e.usdc_bal(&t.lp_no));
+    println!("LP after withdraw: {y} YES, {n} NO");
+    e.pm_lp(
+        &t,
+        d(
+            [157, 102, 125, 192, 31, 48, 165, 114],
+            &[&y.min(n).to_le_bytes()],
+        ),
+        redeem_rest(&t, &e),
+    )
+    .unwrap();
+    let r = e.record(&t).unwrap();
+    assert_eq!(
+        e.usdc_bal(&t.lp_usdc),
+        0,
+        "returned USDC is swept to the buffer"
+    );
+    assert_eq!(e.usdc_bal(&e.buffer), buf0 - seed + r.returned);
+
+    // close_seed refuses an open market.
+    let a = e.admin.insecure_clone();
+    let close = Instruction {
+        program_id: VLT,
+        accounts: acc::CloseSeed {
+            keeper: a.pubkey(),
+            config: pda(&[b"config"], &VLT),
+            vault: e.vault,
+            record: pda(&[b"seed", e.vault.as_ref(), t.market.as_ref()], &VLT),
+            market: t.market,
+        }
+        .to_account_metas(None),
+        data: ix::CloseSeed {}.data(),
+    };
+    assert!(e
+        .send(&[close.clone()], &[&a])
+        .unwrap_err()
+        .contains("NotResolved"));
+
+    // The price touched: YES wins. The LP's leftover side is NO, worth 0.
+    e.set_time(end + 1);
+    let resolve = Instruction {
+        program_id: PM,
+        accounts: vec![
+            AccountMeta::new_readonly(a.pubkey(), true),
+            AccountMeta::new(t.market, false),
+        ],
+        data: d([155, 23, 80, 173, 46, 74, 23, 239], &[&[0u8]]),
+    };
+    e.send(&[resolve], &[&a]).unwrap();
+    let left_yes = e.usdc_bal(&t.lp_yes);
+    if left_yes > 0 {
+        e.pm_lp(
+            &t,
+            d(
+                [161, 215, 24, 59, 14, 236, 242, 221],
+                &[&left_yes.to_le_bytes()],
+            ),
+            redeem_rest(&t, &e),
+        )
+        .unwrap();
+    }
+    // A foreign pm call is refused.
+    assert!(e
+        .pm_lp(
+            &t,
+            d(
+                [248, 198, 158, 145, 225, 117, 135, 200],
+                &[&[0u8], &1u64.to_le_bytes(), &1u64.to_le_bytes()]
+            ),
+            redeem_rest(&t, &e)
+        )
+        .unwrap_err()
+        .contains("PmCallNotAllowed"));
+
+    e.send(&[close], &[&a]).unwrap();
+    let v = e.vault_state();
+    let r_ret = e.usdc_bal(&e.buffer) + seed - buf0;
+    println!(
+        "seeded {seed}, returned {r_ret}; refunds paid {}, refund costs earned {}",
+        v.refunds_paid_total, v.refund_fees_total
+    );
+    assert_eq!(v.seeded_out, 0);
+    assert!(e.record(&t).is_none(), "record closed");
+    assert!(
+        v.refunds_paid_total > 0 && v.refund_fees_total == 0,
+        "YES won: the vault paid a refund"
+    );
+    assert_eq!(
+        v.refunds_paid_total,
+        seed - r_ret,
+        "books match the buffer to the base unit"
+    );
+    assert_eq!(
+        e.nav(PX),
+        nav0 - v.refunds_paid_total,
+        "I6: NAV moved by exactly the refund paid"
+    );
+}
+
+#[test]
+fn migrate_v1_vault() {
+    let mut e = Env::new();
+    let mut acct = e.svm.get_account(&e.vault).unwrap();
+    let before = acct.data.clone();
+    acct.data.truncate(desk_vault::VAULT_V1_LEN);
+    e.svm.set_account(e.vault, acct).unwrap();
+    let a = e.admin.insecure_clone();
+    let m = Instruction {
+        program_id: VLT,
+        accounts: acc::MigrateVault {
+            admin: a.pubkey(),
+            config: pda(&[b"config"], &VLT),
+            vault: e.vault,
+            system_program: SYSTEM,
+        }
+        .to_account_metas(None),
+        data: ix::MigrateVault {}.data(),
+    };
+    e.send(&[m.clone()], &[&a]).unwrap();
+    assert_eq!(e.svm.get_account(&e.vault).unwrap().data, before);
+    assert_eq!(e.vault_state().seeded_out, 0);
+    e.tick();
+    assert!(e.send(&[m], &[&a]).unwrap_err().contains("AlreadyMigrated"));
 }

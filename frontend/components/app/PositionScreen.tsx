@@ -317,6 +317,12 @@ function Result({ p, h }: { p: PositionView; h: HourDetail }) {
               </span>
               {p.kind === "REFUNDED" && p.refunded && <span>Refund paid</span>}
             </p>
+            {p.kind === "REFUNDED" && p.refunded && p.refundBackedBy && (
+              <p className="fine2">
+                Your <span className="num">{usdBase(p.tokens)}</span> refund was paid by{" "}
+                <a href={`/app/stocks?s=${p.refundBackedBy}&view=earn`}>{p.refundBackedBy}x holders</a>.
+              </p>
+            )}
           </div>
         </section>
         <div className="row-btns">

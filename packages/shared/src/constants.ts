@@ -91,13 +91,33 @@ export const VAULT_DEFAULTS = {
   maxPriceAgeS: 30,
   /** One funding post may move at most this share of the short's notional. */
   maxFundingBps: 10,
-  /** I5: rebalance when the short drifts more than this from tokens × mark. */
+  /** I5: rebalance when the short's size in tokens drifts more than this from the tokens held. */
   rebalanceDriftBps: 200,
+  /** Re-open the short (fresh margin) once price has moved this far against it (2× lev liquidates near +45%). */
+  marginResetBps: 2_500,
   /** Post funding at most this often per vault. */
   fundingEveryS: 3_600,
   /** Withdraw / deposit slippage on NAV. */
   slippageBps: 100,
 } as const;
+
+/**
+ * S4 (PRD-stocks §2.3): paying a refunded trade with held tokens of another symbol. At most
+ * (1 − haircut) of the holding's value can pay. Env override: none (devnet constants).
+ */
+export const COLLATERAL_HAIRCUT_BPS = {
+  /** ETFs and mega caps. */
+  core: 2_000,
+  otherEquity: 3_000,
+  commodities: 2_000,
+  fx: 1_000,
+} as const;
+export const CORE_EQUITIES = new Set(["SPY", "QQQ", "IWM", "DIA", "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "BRKB"]);
+export function collateralHaircutBps(symbol: string, assetClass: string): number {
+  if (assetClass === "fx") return COLLATERAL_HAIRCUT_BPS.fx;
+  if (assetClass === "commodities") return COLLATERAL_HAIRCUT_BPS.commodities;
+  return CORE_EQUITIES.has(symbol) ? COLLATERAL_HAIRCUT_BPS.core : COLLATERAL_HAIRCUT_BPS.otherEquity;
+}
 
 /** A price older than this pauses trading on the moment. */
 export const MAX_PRICE_AGE_S = 60;
@@ -178,7 +198,9 @@ export const REFUND_DEFAULTS = {
  * or id) and lasts `lenS`. Created on demand by the first refunded trade on that symbol.
  */
 export const REFUND_WINDOW = { offsetS: 60, lenS: Number(process.env.REFUND_WINDOW_S ?? 4 * 3_600) } as const;
-export const refundWindowStart = (nowS: number): number => Math.floor(nowS / 3_600) * 3_600 + REFUND_WINDOW.offsetS;
+/** Windows start every REFUND_WINDOW_ALIGN_S (default hourly; tests use 300 for short windows). */
+const REFUND_ALIGN_S = Number(process.env.REFUND_WINDOW_ALIGN_S ?? 3_600);
+export const refundWindowStart = (nowS: number): number => Math.floor(nowS / REFUND_ALIGN_S) * REFUND_ALIGN_S + REFUND_WINDOW.offsetS;
 
 /** Hourly Up/Down markets are paused by default (PRD V8); HOURLY_UPDOWN=true turns them back on. */
 export const hourlyUpdownOn = (env = process.env.HOURLY_UPDOWN): boolean => env === "true";

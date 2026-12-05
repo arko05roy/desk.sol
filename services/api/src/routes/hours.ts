@@ -79,8 +79,10 @@ import { fetchPhoenixCalendar, marketState, quoteSwap } from "@desk/venues";
 import type { Deps } from "../deps.js";
 import { chainMomentId, hourStatus, refundDistanceFor, hourTradability, hourWindow, sessionLabel } from "../hours-view.js";
 import { sendSigned } from "../send.js";
+import { vaultSeedIx } from "../vault-seed.js";
 import { INVARIANT_KEY } from "./public.js";
 import { chainState, countryOf, pricePostIx } from "./trades.js";
+import { sellToCover } from "./stocks.js";
 
 type HourRow = typeof hours.$inferSelect;
 type SymbolRow = typeof symbols.$inferSelect;
@@ -246,6 +248,7 @@ function positionView(p: PositionRow, row: Pick<HourRow, "symbol">): PositionVie
     liqPrice: q.liqPriceE8 ? Number(q.liqPriceE8) / E8 : null,
     level: q.levelE8 ? Number(q.levelE8) / E8 : null,
     refunded: p.refunded,
+    refundBackedBy: (q as { refundBackedBy?: string | null }).refundBackedBy ?? null,
     openTx: p.openTx,
     createdAt: p.createdAt.toISOString(),
     settledAt: p.settledAt?.toISOString() ?? null,
@@ -348,8 +351,13 @@ async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Prom
     const market = pm.client.marketPda(marketId);
     const creatorPk = new PublicKey(creator.address);
     const seed = BigInt(REFUND_DEFAULTS.seedUsd) * USDC_UNIT;
+    // S3: the symbol's holder vault seeds it when its buffer allows; else the creator does.
+    const vs = await vaultSeedIx(deps, row.symbol, address(market.toBase58()), seed).catch((e) => {
+      console.warn("vault seed unavailable, creator seeds", { symbol: row.symbol, error: (e as Error).message.slice(0, 200) });
+      return null;
+    });
     // The creator seeds the touch market; without the funds the deposit would fail on chain.
-    if ((await deps.chain.usdcBalance(creator.address)) < seed) {
+    if (!vs && (await deps.chain.usdcBalance(creator.address)) < seed) {
       console.warn("refund seed: market creator is short of USDC", { need: seed.toString() });
       throw new HttpError(503, "Refunded trades are paused. Try again later.");
     }
@@ -360,7 +368,7 @@ async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Prom
       fromLegacyInstruction(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 })),
       fromLegacyInstruction(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 10_000 })),
       fromLegacyInstruction(await pm.client.ix.initializeMarket({ authority: creatorPk, marketId, endTs: endS, name, initialPriceBps: prior }), [signer]),
-      fromLegacyInstruction(await pm.client.ix.depositLiquidity({ signer: creatorPk, market, amount: seed }), [signer]),
+      vs ? vs.ix : fromLegacyInstruction(await pm.client.ix.depositLiquidity({ signer: creatorPk, market, amount: seed }), [signer]),
       await router.getSetTouchMarketInstructionAsync(
         {
           marketCreator: signer,
@@ -372,10 +380,13 @@ async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Prom
         { programAddress: deps.config.routerProgram },
       ),
     ];
-    const tx = await sendSigned(deps.chain, ixs, signer);
+    const tx = await sendSigned(deps.chain, ixs, signer, undefined, vs?.tables);
     const patch = dir === "down" ? { touchDownMarket: market.toBase58(), downLevelE8: levelE8 } : { touchUpMarket: market.toBase58(), upLevelE8: levelE8 };
     await deps.db.update(hours).set({ ...patch, updatedAt: new Date() }).where(eq(hours.id, row.id));
-    await deps.db.insert(vaultLedger).values({ hourId: row.id, market: market.toBase58(), kind: "SEED", usdcDelta: -seed, tx }).onConflictDoNothing();
+    // The LP-key ledger books only the creator's own seeds; a vault seed is on chain (SeedRecord).
+    if (!vs) await deps.db.insert(vaultLedger).values({ hourId: row.id, market: market.toBase58(), kind: "SEED", usdcDelta: -seed, tx }).onConflictDoNothing();
+    if (vs) await deps.redis.set(`touch:vault:${market.toBase58()}`, row.symbol);
+    console.info("touch market seeded", { symbol: row.symbol, market: market.toBase58(), by: vs ? `vault ${vs.vault}` : "creator", tx });
     return { market: market.toBase58(), levelE8, created: true, tx };
   } finally {
     await deps.redis.del(lockKey);
@@ -801,8 +812,17 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     const t = hourTradability(row, "refunded", !!deps.prices.get(row.symbol)?.fresh, now);
     if (!t.tradable) return reply.code(409).send({ error: t.reason });
     const amount = BigInt(sq.amount);
-    if ((await deps.chain.usdcBalance(body.data.user)) < amount) return reply.code(422).send({ error: "Not enough USDC in your wallet for this amount." });
     const sym = await symbolRow(deps, row.symbol);
+    // S4: pay with held tokens of another symbol, sold at mark in front of the open.
+    const payWith = body.data.payWith ?? null;
+    let sale: Awaited<ReturnType<typeof sellToCover>> | null = null;
+    if (payWith) {
+      if (payWith === row.symbol) return reply.code(409).send({ error: `Pay with a different stock: ${payWith}x would fall with this trade.` });
+      const paySym = await symbolRow(deps, payWith);
+      if (!paySym?.active) return reply.code(404).send({ error: "no such symbol" });
+      sale = await sellToCover(deps, payWith, paySym.assetClass, amount, address(body.data.user));
+      if ("error" in sale) return reply.code(409).send({ error: sale.error });
+    } else if ((await deps.chain.usdcBalance(body.data.user)) < amount) return reply.code(422).send({ error: "Not enough USDC in your wallet for this amount." });
     if (!sym?.hourLookupTable) return reply.code(409).send({ error: "Getting this trade ready. Try again shortly." });
 
     const user = createNoopSigner(address(body.data.user));
@@ -826,7 +846,18 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
       maxLoss: amount,
       windowClose: BigInt(Math.floor(row.endTs.getTime() / 1000) - HOUR_DEFAULTS.refundCloseLeadS),
     });
-    const tx = await userTx(deps, row.symbol, user, built.instructions, sym.hourLookupTable);
+    let tx: string;
+    let preTx: string | undefined;
+    if (sale && !("error" in sale)) {
+      const payPost = await pricePostIx(deps, payWith!);
+      const saleIxs = payPost ? [payPost, sale.ix] : [sale.ix];
+      tx = await userTx(deps, row.symbol, user, [...saleIxs, ...built.instructions], sym.hourLookupTable);
+      // Too big for one transaction: the sale goes first, on its own.
+      if (Buffer.from(tx, "base64").length > 1232) {
+        preTx = await userTx(deps, payWith!, user, [sale.ix], null);
+        tx = await userTx(deps, row.symbol, user, built.instructions, sym.hourLookupTable);
+      }
+    } else tx = await userTx(deps, row.symbol, user, built.instructions, sym.hourLookupTable);
     await deps.db
       .insert(hourPositions)
       .values({
@@ -839,12 +870,14 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
         nonce,
         pda: built.trade,
         perpPosition: built.position,
-        quote: sq,
+        // S3: which holder vault backs this refund (null = the desk's LP key).
+        quote: { ...sq, refundBackedBy: await deps.redis.get(`touch:vault:${sq.touchMarket}`) },
         state: "QUOTED",
       })
       .onConflictDoNothing();
     await deps.redis.del(hourQuoteKey(sq.id));
-    return { positionId: sq.id, tx };
+    const paidWith = sale && !("error" in sale) ? { symbol: payWith!, tokens: sale.tokens.toString(), usdc: sale.usdc.toString(), haircutBps: sale.haircutBps } : undefined;
+    return { positionId: sq.id, tx, preTx, paidWith };
   });
 
   // ── positions ──

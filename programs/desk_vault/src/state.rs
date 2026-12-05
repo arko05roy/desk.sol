@@ -5,6 +5,12 @@ pub const VAULT_SEED: &[u8] = b"vault";
 pub const TOKENS_SEED: &[u8] = b"tokens";
 pub const BUFFER_SEED: &[u8] = b"buffer";
 pub const DEPOSITOR_SEED: &[u8] = b"dep";
+/// System-owned PDA that is the vault's pm-AMM LP (it pays the LP position's rent, so it
+/// can't be the data-carrying vault account). Seeds `["lp", vault]`.
+pub const LP_SEED: &[u8] = b"lp";
+pub const SEED_RECORD_SEED: &[u8] = b"seed";
+/// Vault size before S3 added `seeded_out` (for `migrate_vault`).
+pub const VAULT_V1_LEN: usize = 292;
 
 pub const SYMBOL_LEN: usize = 16;
 pub const BPS: u64 = 10_000;
@@ -67,6 +73,22 @@ pub struct Vault {
     pub bump: u8,
     pub tokens_bump: u8,
     pub buffer_bump: u8,
+    /// S3: USDC sitting in touch markets this vault seeded, at cost, not yet returned.
+    /// Counted in NAV so shares stay fair while a seed is out.
+    pub seeded_out: u64,
+}
+
+/// One touch market this vault seeded. Seeds `["seed", vault, market]`.
+#[account]
+#[derive(InitSpace)]
+pub struct SeedRecord {
+    pub vault: Pubkey,
+    pub market: Pubkey,
+    pub seeded: u64,
+    /// USDC swept back to the buffer from this market so far.
+    pub returned: u64,
+    pub opened_at: i64,
+    pub bump: u8,
 }
 
 /// One depositor in one vault. Seeds `["dep", vault, owner]`.

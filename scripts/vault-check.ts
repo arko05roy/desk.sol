@@ -20,6 +20,7 @@ import {
   vaultShortValue,
   vaultTokenValue,
   vaultValueOf,
+  vaultHedgeDriftBps,
 } from "@desk/sdk";
 import { MUSDC_MINT_DEVNET, SPOT_DEFAULTS, VAULT_DEFAULTS } from "@desk/shared";
 import { PhoenixClient, toPriceE8 } from "@desk/venues";
@@ -99,8 +100,8 @@ const tokens = await bal(v.tokens);
 const value = vaultTokenValue(tokens, p.mark);
 check(!!short, `short open: ${short ? `$${Number(short.notional) / 1e6} notional, entry ${Number(short.entryPriceE8) / 1e8}` : "none"}`);
 if (short) {
-  const drift = Number(((short.notional > value ? short.notional - value : value - short.notional) * 10_000n) / value);
-  check(drift <= VAULT_DEFAULTS.rebalanceDriftBps, `I5: short vs tokens × mark ($${Number(value) / 1e6}) drift ${drift / 100}%`);
+  const drift = Number(vaultHedgeDriftBps(tokens, short));
+  check(drift <= VAULT_DEFAULTS.rebalanceDriftBps, `I5: short size vs ${Number(tokens) / 1e6} tokens held ($${Number(value) / 1e6}): drift ${drift / 100}%`);
 }
 const buffer = await bal(v.buffer);
 console.log(`  buffer $${Number(buffer) / 1e6}, total shares ${Number(v.totalShares) / 1e6}`);
@@ -121,7 +122,7 @@ check(Math.abs(diff) < 0.01, `back ${Number(gotT) / 1e6} tokens + $${Number(gotU
 v = (await allVaults()).find((x) => x.symbolStr === SYM)!;
 const s2 = v.hasShort ? (await sim.fetchMaybeSimPosition(rpc, v.shortPosition)) : null;
 const sv = s2?.exists ? vaultShortValue(s2.data, 5, p.mark) : 0n;
-const nav = vaultNav(await bal(v.tokens), await bal(v.buffer), sv, p.mark);
+const nav = vaultNav(await bal(v.tokens), (await bal(v.buffer)) + v.seededOut, sv, p.mark);
 const [kd] = await vault.findDepositorPda({ vault: v.address, user: keeper.address }, { programAddress });
 const kdep = await vault.fetchMaybeDepositor(rpc, kd);
 const claims = kdep.exists ? vaultValueOf(kdep.data.shares, nav, v.totalShares) : 0n;

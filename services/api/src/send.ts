@@ -4,6 +4,8 @@
  */
 import {
   appendTransactionMessageInstructions,
+  compressTransactionMessageUsingAddressLookupTables,
+  type Address,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
@@ -19,13 +21,20 @@ import type { Chain } from "./deps.js";
 
 const big = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
 
-export async function sendSigned(chain: Chain, ixs: Instruction[], payer: KeyPairSigner, timeoutMs = 45_000): Promise<Signature> {
+export async function sendSigned(
+  chain: Chain,
+  ixs: Instruction[],
+  payer: KeyPairSigner,
+  timeoutMs = 45_000,
+  tables?: Record<Address, Address[]>,
+): Promise<Signature> {
   const { value: blockhash } = await chain.rpc.getLatestBlockhash().send();
   const msg = pipe(
     createTransactionMessage({ version: 0 }),
     (m) => setTransactionMessageFeePayerSigner(payer, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
     (m) => appendTransactionMessageInstructions(ixs, m),
+    (m) => (tables ? compressTransactionMessageUsingAddressLookupTables(m, tables) : m),
   );
   const tx = await signTransactionMessageWithSigners(msg);
   const sig = getSignatureFromTransaction(tx);

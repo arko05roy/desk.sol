@@ -1,0 +1,39 @@
+bigint: Failed to load bindings, pure JS will be used (try npm run rebuild?)
+20:56:31 .... vault buffer topped up by the keeper {"from":11.888749,"to":520,"tx":"2YRfBzXtuCmKstGQzB7QbBcoaVgjLZ1ieqdP1ZQGDLqqQtGWkDFPt8FjDuCCb34c4Hbv2onGGfth9nzD12agSZ6i"}
+20:56:35 .... bought GOLDx {"tokens":"7857","tx":"gamgTWiQqxSpFTHgRbTgpr83Bg9qaMfNKhbQsJgJ8cTdKXUaowPbNpWsLSkbGmUMjz99es1FjFdz5YzMnJyquNR"}
+20:56:36 .... wallet {"user":"8ZHd3fojkA7RxwfoaKtkekWQQTXcC5rBYoGVyttggncc","usdc":823.639712}
+20:56:39 PASS short refund window {"hourId":"NVDA-202612052056","symbol":"NVDA","startTs":"2026-12-05T20:56:00.000Z","endTs":"2026-12-05T21:05:00.000Z","closeBy":"2026-12-05T21:03:00.000Z","refundCutoffTs":"2026-12-05T21:02:00.000Z","openPrice":133.55}
+20:56:50 PASS S4: UP paid with GOLDx {"symbol":"GOLD","tokens":"5323","usdc":"20000103","haircutBps":2000,"amount":"20000000","oneTx":false}
+20:56:55 PASS UP refunded trade LIVE {"lev":14.9253,"liq":127.94085589,"level":128.208,"refund":"11678776","cost":"252916"}
+20:57:02 PASS S3: both touch markets seeded by the vault {"seededOut":100}
+20:57:02 PASS DOWN refunded trade LIVE {"lev":14.9031,"liq":139.17247301,"level":138.892,"refund":"11678980"}
+20:57:04 PASS crash post + liquidation land together {"crash":126.66144733,"liq":127.94085589,"level":128.208,"state":"PerpClosed","tx":"4SCtuNGWjhsaDpVJW4LvCAM3xHT69NRXrN2zrNZB1T8RBqdhwu4bfq4wjmsWQScThB95Kp5Xtr7zh74LZqXUwYDU"}
+20:57:04 .... waiting for settlement (no user action) {"windowEnd":"2026-12-05T21:05:00.000Z","deadline":"2026-12-05T21:15:00.000Z"}
+20:57:35 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+20:58:07 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+20:58:38 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+20:59:09 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+20:59:40 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:00:11 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:00:43 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:01:14 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:01:45 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:02:16 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:02:47 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:03:18 .... states {"up":["CLOSING",null,null],"down":["LIVE",null,null]}
+21:03:49 .... states {"up":["CLOSING",null,null],"down":["CLOSING",null,null]}
+21:04:21 .... states {"up":["CLOSING",null,null],"down":["CLOSING",null,null]}
+21:04:52 .... states {"up":["CLOSING",null,null],"down":["CLOSING",null,null]}
+21:05:23 .... states {"up":["CLOSING",null,null],"down":["CLOSING",null,null]}
+21:05:54 .... states {"up":["CLOSING",null,null],"down":["CLOSING",null,null]}
+21:06:25 .... states {"up":["CLOSING",null,null],"down":["CLOSING",null,null]}
+21:06:56 .... states {"up":["SETTLED",true,"16006327"],"down":["SETTLED",false,"19088274"]}
+21:06:56 PASS UP settled with the refund {"payout":"16006327","refund":"11678776","pnl":"-3827422"}
+21:06:56 PASS DOWN settled, no refund {"payout":"19088274","pnl":"-745656"}
+21:06:56 PASS invariants green (I2 incl.) {"breaches":[]}
+21:06:57 FAIL wallet USDC change = P&L (+ token sale) to the base unit {"delta":"27105917","pnl":"15427025","sale":"20000103"}
+21:06:57 PASS S3: refund backed by the vault {"up":"NVDA","down":"NVDA"}
+21:06:57 PASS S3: seeds reclaimed into the vault (seeded_out back) {"seededOut":0}
+21:06:57 PASS S3: refund paid from the vault {"refundsPaid":11.39493,"refundCostsEarned":0.247869,"upRefund":11.678776}
+
+12/13 passed

@@ -3311,6 +3311,10 @@
             "type": "string",
             "minLength": 32,
             "maxLength": 44
+          },
+          "payWith": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
           }
         },
         "required": [
@@ -3330,6 +3334,35 @@
           },
           "tx": {
             "type": "string"
+          },
+          "preTx": {
+            "type": "string"
+          },
+          "paidWith": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              },
+              "tokens": {
+                "type": "string"
+              },
+              "usdc": {
+                "type": "string"
+              },
+              "haircutBps": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "symbol",
+              "tokens",
+              "usdc",
+              "haircutBps"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -3678,6 +3711,12 @@
           "refunded": {
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "refundBackedBy": {
+            "type": [
+              "string",
               "null"
             ]
           },

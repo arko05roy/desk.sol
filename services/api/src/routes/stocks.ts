@@ -5,7 +5,7 @@
  * Holdings are read from chain (Token-2022 balances), not from the database.
  */
 import type { FastifyInstance } from "fastify";
-import { address, createNoopSigner, type Address } from "@solana/kit";
+import { address, createNoopSigner, type Address, type Instruction } from "@solana/kit";
 import { symbols } from "@desk/db";
 import {
   associatedTokenAddress,
@@ -19,6 +19,7 @@ import {
   TOKEN_2022_PROGRAM_ADDRESS,
 } from "@desk/sdk";
 import {
+  collateralHaircutBps,
   MAINNET_EQUIVALENT,
   SPOT_DEFAULTS,
   StockBuildRequest,
@@ -315,4 +316,57 @@ export async function stocksRoutes(app: FastifyInstance, deps: Deps) {
           );
     return { quote: q, tx: await userTx(deps, q.symbol, user, [ix], null) };
   });
+}
+
+/**
+ * S4: the `desk_spot.sell` instruction that turns `owner`'s `<symbol>x` into at least `need`
+ * USDC at the current mark (one price post in the same transaction), within the collateral
+ * haircut. Returns an error string when it can't.
+ */
+export async function sellToCover(
+  deps: Deps,
+  symbol: string,
+  assetClass: string,
+  need: bigint,
+  owner: Address,
+): Promise<{ ix: Instruction; tokens: bigint; usdc: bigint; haircutBps: number } | { error: string }> {
+  const reads = spotReads(deps);
+  const ticker = `${symbol}x`;
+  const probe = await quote(deps, reads, { symbol, side: "SELL", tokens: "1000000", user: owner });
+  if ("status" in probe) return { error: probe.error };
+  const mark = BigInt(Math.round(probe.markPrice * 1e8));
+  if (mark <= 0n) return { error: "Prices are paused. Try again shortly." };
+  const spread = BigInt(probe.spreadBps);
+  // Smallest token amount whose sale pays ≥ need (spotUsdcForTokens floors).
+  let tokens = (need * 100_000_000n * 10_000n + mark * (10_000n - spread) - 1n) / (mark * (10_000n - spread));
+  while (spotUsdcForTokens(tokens, mark, Number(spread)) < need) tokens += 1n;
+  const q = await quote(deps, reads, { symbol, side: "SELL", tokens: tokens.toString(), user: owner });
+  if ("status" in q) return { error: q.error };
+  if (!q.tradable) return { error: q.reason ?? `Can't sell ${ticker} right now.` };
+  const held = (await holdings(deps, owner)).get((await reads.syms()).get(symbol)!.mint) ?? 0n;
+  const haircutBps = collateralHaircutBps(symbol, assetClass);
+  const usable = (spotValueAtMark(held, mark) * BigInt(10_000 - haircutBps)) / 10_000n;
+  if (usable < need) return { error: `Your ${ticker} can pay up to ${(Number(usable) / 1e6).toFixed(2)} USDC (after a ${haircutBps / 100}% haircut).` };
+
+  const s = (await reads.syms()).get(symbol)!;
+  const { mint, reserve, spotSymbol } = await spotPdas(programAddress, symbol);
+  const usdcMint = deps.config.mint;
+  const ix = await spot.getSellInstructionAsync(
+    {
+      user: createNoopSigner(owner),
+      spotSymbol,
+      simMarket: s.simMarket,
+      mint,
+      reserve,
+      usdcMint,
+      userUsdc: await associatedTokenAddress(owner, usdcMint),
+      userToken: await token2022Ata(owner, mint),
+      usdcTokenProgram: TOKEN,
+      token2022Program: TOKEN_2022_PROGRAM_ADDRESS,
+      tokens,
+      minUsdcOut: need,
+    },
+    { programAddress },
+  );
+  return { ix, tokens, usdc: BigInt(q.usdc), haircutBps };
 }

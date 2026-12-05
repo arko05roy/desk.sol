@@ -8,3 +8,5 @@
 
 export * from "./config.js";
 export * from "./depositor.js";
+export * from "./lp.js";
+export * from "./record.js";

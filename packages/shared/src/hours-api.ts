@@ -97,7 +97,14 @@ export const HourlyQuote = z
   .meta({ id: "HourlyQuote" });
 export type HourlyQuote = z.infer<typeof HourlyQuote>;
 
-export const BuildPositionRequest = z.object({ quoteId: z.uuid(), user: z.string().min(32).max(44) }).meta({ id: "BuildPositionRequest" });
+export const BuildPositionRequest = z
+  .object({
+    quoteId: z.uuid(),
+    user: z.string().min(32).max(44),
+    /** S4, refunded trades: pay the amount by selling held tokens of this (other) symbol. */
+    payWith: z.string().regex(/^[A-Z0-9]{1,16}$/).optional(),
+  })
+  .meta({ id: "BuildPositionRequest" });
 export type BuildPositionRequest = z.infer<typeof BuildPositionRequest>;
 
 export const BuildPositionResponse = z
@@ -105,6 +112,10 @@ export const BuildPositionResponse = z
     positionId: z.uuid(),
     /** Unsigned v0 transaction, base64 (only the oracle's price post is pre-signed). */
     tx: z.string(),
+    /** S4: when the token sale didn't fit in `tx`, sign and send this first (it sells the tokens). */
+    preTx: z.string().optional(),
+    /** S4: what the sale pays in: tokens sold and USDC received, base units. */
+    paidWith: z.object({ symbol: z.string(), tokens: z.string(), usdc: z.string(), haircutBps: z.number().int() }).optional(),
   })
   .meta({ id: "BuildPositionResponse" });
 export type BuildPositionResponse = z.infer<typeof BuildPositionResponse>;
@@ -194,6 +205,8 @@ export const PositionView = z
     liqPrice: z.number().nullable(),
     level: z.number().nullable(),
     refunded: z.boolean().nullable(),
+    /** S3: the symbol whose holder vault backs (and pays) this refund; null = the desk. */
+    refundBackedBy: z.string().nullable().optional(),
     openTx: z.string().nullable(),
     createdAt: isoTs,
     settledAt: isoTs.nullable(),

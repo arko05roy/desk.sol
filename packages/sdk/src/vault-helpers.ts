@@ -58,3 +58,21 @@ export function vaultSplit(value: bigint, claim: bigint, tokensHeld: bigint, buf
   }
   return [t, usdc];
 }
+
+/**
+ * I5 drift, bps: the short's size in tokens (notional / entry) vs the tokens the vault holds.
+ * A short of fixed token size stays delta-neutral as the price moves, so price alone is not
+ * drift; only deposits and withdrawals are.
+ */
+export function vaultHedgeDriftBps(tokens: bigint, short: { notional: bigint; entryPriceE8: bigint } | null): bigint {
+  const qty = short && short.entryPriceE8 > 0n ? (short.notional * E8) / short.entryPriceE8 : 0n;
+  if (tokens === 0n) return qty > 0n ? BPS : 0n;
+  return ((qty > tokens ? qty - tokens : tokens - qty) * BPS) / tokens;
+}
+
+/** Price move from the short's entry, bps. Past VAULT_DEFAULTS.marginResetBps the keeper re-opens it (fresh margin). */
+export function vaultShortMoveBps(markE8: bigint, short: { entryPriceE8: bigint } | null): bigint {
+  if (!short || short.entryPriceE8 === 0n) return 0n;
+  const d = markE8 > short.entryPriceE8 ? markE8 - short.entryPriceE8 : short.entryPriceE8 - markE8;
+  return (d * BPS) / short.entryPriceE8;
+}

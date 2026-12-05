@@ -36,6 +36,12 @@ pub enum VaultError {
     FundingCap,
     #[msg("Account does not belong to this vault")]
     AccountMismatch,
+    #[msg("Not an allowed pm-AMM call")]
+    PmCallNotAllowed,
+    #[msg("The touch market isn't resolved yet")]
+    NotResolved,
+    #[msg("Vault account already migrated")]
+    AlreadyMigrated,
     #[msg("Math overflow")]
     Overflow,
 }

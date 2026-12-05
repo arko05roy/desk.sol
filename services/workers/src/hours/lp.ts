@@ -19,6 +19,7 @@ import { HOUR_DEFAULTS } from "@desk/shared";
 import type { PmAmmVenue } from "@desk/venues";
 import { log } from "../lib/chain.js";
 import { fromWeb3, send } from "../lib/kit.js";
+import { vaultReclaim, vaultSeeded, vaultWithdraw } from "./vault-lp.js";
 
 export const LP_WITHDRAW_LEAD_S = Number(process.env.LP_WITHDRAW_LEAD_S ?? HOUR_DEFAULTS.lpWithdrawLeadS);
 
@@ -27,6 +28,8 @@ export interface LpCtx {
   now: () => Date;
   pm: PmAmmVenue;
   creator: KeyPairSigner;
+  /** S3: signs the vault's pm_lp calls for markets a holder vault seeded. */
+  keeper?: KeyPairSigner;
 }
 
 type HourRow = typeof hours.$inferSelect;
@@ -104,7 +107,9 @@ async function book(db: Db, hourId: string, market: string, kind: string, usdc: 
 }
 
 /** Withdraw all shares and redeem matched pairs for one market. Idempotent. */
-async function withdrawMarket(ctx: LpCtx, hourId: string, marketB58: string): Promise<void> {
+async function withdrawMarket(ctx: LpCtx, hourId: string, marketB58: string, symbol?: string): Promise<void> {
+  const vs = symbol && ctx.keeper ? await vaultSeeded(symbol, marketB58) : null;
+  if (vs) return vaultWithdraw(ctx, vs);
   const market = new PublicKey(marketB58);
   const owner = new PublicKey(ctx.creator.address);
   let h = await holdings(ctx, market);
@@ -130,7 +135,7 @@ export async function lpWithdrawer(ctx: LpCtx): Promise<string[]> {
   const results = await Promise.all(
     due.map(async (row) => {
       try {
-        await Promise.all(marketsOf(row).map((m) => withdrawMarket(ctx, row.id, m)));
+        await Promise.all(marketsOf(row).map((m) => withdrawMarket(ctx, row.id, m, row.symbol)));
         await ctx.db.update(hours).set({ state: "LP_WITHDRAWN", updatedAt: new Date() }).where(eq(hours.id, row.id));
         const lateS = Math.round((ctx.now().getTime() - (row.endTs.getTime() - LP_WITHDRAW_LEAD_S * 1000)) / 1000);
         log("lp-withdrawer", "withdrawn", { id: row.id, lateS });
@@ -155,7 +160,9 @@ async function bookFees(ctx: LpCtx, hourId: string, marketB58: string, usdcMint:
   }
 }
 
-async function reclaimMarket(ctx: LpCtx, hourId: string, marketB58: string): Promise<boolean> {
+async function reclaimMarket(ctx: LpCtx, hourId: string, marketB58: string, symbol?: string): Promise<boolean> {
+  const vs = symbol && ctx.keeper ? await vaultSeeded(symbol, marketB58) : null;
+  if (vs) return vaultReclaim(ctx, vs);
   const market = new PublicKey(marketB58);
   const owner = new PublicKey(ctx.creator.address);
   let h = await holdings(ctx, market);
@@ -186,7 +193,7 @@ export async function lpReclaimer(ctx: LpCtx): Promise<string[]> {
   for (const row of due) {
     try {
       let all = true;
-      for (const m of marketsOf(row)) all = (await reclaimMarket(ctx, row.id, m)) && all;
+      for (const m of marketsOf(row)) all = (await reclaimMarket(ctx, row.id, m, row.symbol)) && all;
       if (!all) continue;
       await ctx.db.update(hours).set({ state: "LP_RECLAIMED", updatedAt: new Date() }).where(eq(hours.id, row.id));
       const rec = await reconcileHour(ctx, row);

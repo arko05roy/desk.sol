@@ -17,6 +17,7 @@ import {
   vaultSplit,
   vaultTokenValue,
   vaultValueOf,
+  vaultHedgeDriftBps,
 } from "@desk/sdk";
 import { EarnBuildRequest, VAULT_DEFAULTS, type EarnBuildResponse, type EarnList, type EarnVault } from "@desk/shared";
 import { PhoenixClient } from "@desk/venues";
@@ -54,7 +55,22 @@ interface Live {
 
 function reads(deps: Deps) {
   const phx = new PhoenixClient();
-  const funding = cached(30_000, async () => new Map((await phx.latestStats()).map((s) => [s.symbol, s.annualized_funding_rate ?? null])));
+  // Funding now = Phoenix's realized hourly funding over the last 24 h, annualised.
+  const funding = cached(600_000, async () => {
+    const syms = (await phx.latestStats()).map((s) => s.symbol);
+    const to = Date.now();
+    const out = new Map<string, number | null>();
+    for (let i = 0; i < syms.length; i += 10) {
+      await Promise.all(
+        syms.slice(i, i + 10).map(async (sym) => {
+          const r = await fetch(`https://perp-api.phoenix.trade/v1/funding/${sym}/rates?startTime=${to - 86_400_000}&endTime=${to}&limit=100`).catch(() => null);
+          const rates = r?.ok ? (((await r.json()) as { rates?: { fundingRatePercentage: string }[] }).rates ?? []) : [];
+          out.set(sym, rates.length ? (rates.reduce((a, x) => a + Number(x.fundingRatePercentage) / 100, 0) / rates.length) * 8_760 : null);
+        }),
+      );
+    }
+    return out;
+  });
   const config = cached(30_000, async () => (await vault.fetchConfig(deps.chain.rpc, (await vault.findConfigPda({ programAddress }))[0])).data);
   const vaults = cached(5_000, async (): Promise<Map<string, Live>> => {
     const accs = await deps.chain.rpc
@@ -97,10 +113,10 @@ async function view(deps: Deps, l: Live, fundingApr: number | null, user: string
   const p = deps.prices.get(l.v.symbol);
   const mark = p?.priceE8 ?? 0n;
   const shortVal = l.short && mark > 0n ? vaultShortValue(l.short, await feeBps(deps, l.v.symbol), mark) : 0n;
-  const nav = vaultNav(l.tokens, l.buffer, shortVal, mark);
+  const nav = vaultNav(l.tokens, l.buffer + l.v.seededOut, shortVal, mark);
   const tokensUsd = vaultTokenValue(l.tokens, mark);
   const notional = l.short?.notional ?? 0n;
-  const drift = tokensUsd === 0n ? (notional > 0n ? 10_000 : 0) : Number(((notional > tokensUsd ? notional - tokensUsd : tokensUsd - notional) * 10_000n) / tokensUsd);
+  const drift = Number(vaultHedgeDriftBps(l.tokens, l.short));
   const net = l.v.fundingTotal + BigInt(l.v.refundFeesTotal) - BigInt(l.v.refundsPaidTotal) - BigInt(l.v.feesTotal);
   const ageS = Math.floor(deps.now().getTime() / 1000) - Number(l.v.createdAt);
   // Deposits now are the base; until a better average exists this is honest about being rough.
@@ -178,7 +194,7 @@ export async function earnRoutes(app: FastifyInstance, deps: Deps) {
     const mark = p?.priceE8 ?? 0n;
     const cfg = await r.config();
     const shortVal = l.short && mark > 0n ? vaultShortValue(l.short, await feeBps(deps, q.symbol), mark) : 0n;
-    const nav = vaultNav(l.tokens, l.buffer, shortVal, mark);
+    const nav = vaultNav(l.tokens, l.buffer + l.v.seededOut, shortVal, mark);
     const owner = address(q.user);
     const [dep] = await vault.findDepositorPda({ vault: l.v.address, user: owner }, { programAddress });
     const d = await vault.fetchMaybeDepositor(deps.chain.rpc, dep);

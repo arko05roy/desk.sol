@@ -36,6 +36,8 @@ export interface Config {
    * v2: the market creator (resolver key). Signs only `/refunded/prepare` (touch market +
    * its seed + `set_touch_market`) and the one-time symbol lookup table. Null = prepare off.
    */
+  /** S3: the vault keeper; null = touch markets are always seeded by the creator. */
+  keeper: { keyPair: Awaited<ReturnType<typeof createKeyPairFromBytes>>; address: Address } | null;
   creator: { keyPair: Awaited<ReturnType<typeof createKeyPairFromBytes>>; address: Address; web3: Keypair } | null;
 }
 
@@ -95,6 +97,14 @@ function roleBytes(role: string): Uint8Array | null {
 
 async function loadOracle(): Promise<Config["oracle"]> {
   const bytes = roleBytes("oracle");
+  if (!bytes) return null;
+  const keyPair = await createKeyPairFromBytes(bytes);
+  return { keyPair, address: await getAddressFromPublicKey(keyPair.publicKey) };
+}
+
+/** The vault keeper (worker key). Signs the vault's touch-market seed (S3). */
+async function loadKeeper(): Promise<Config["oracle"]> {
+  const bytes = roleBytes("keeper");
   if (!bytes) return null;
   const keyPair = await createKeyPairFromBytes(bytes);
   return { keyPair, address: await getAddressFromPublicKey(keyPair.publicKey) };
@@ -169,6 +179,7 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
       mint: routerConfig.mint,
       marketCreator: routerConfig.marketCreator,
       oracle: await loadOracle(),
+      keeper: await loadKeeper(),
       creator,
       blockedCountries: new Set((process.env.BLOCKED_COUNTRIES ?? "US,GB,CA").split(",").map((c) => c.trim().toUpperCase())),
     },

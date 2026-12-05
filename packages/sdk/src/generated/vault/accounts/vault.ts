@@ -87,6 +87,11 @@ export type Vault = {
   bump: number;
   tokensBump: number;
   bufferBump: number;
+  /**
+   * S3: USDC sitting in touch markets this vault seeded, at cost, not yet returned.
+   * Counted in NAV so shares stay fair while a seed is out.
+   */
+  seededOut: bigint;
 };
 
 export type VaultArgs = {
@@ -120,6 +125,11 @@ export type VaultArgs = {
   bump: number;
   tokensBump: number;
   bufferBump: number;
+  /**
+   * S3: USDC sitting in touch markets this vault seeded, at cost, not yet returned.
+   * Counted in NAV so shares stay fair while a seed is out.
+   */
+  seededOut: number | bigint;
 };
 
 /** Gets the encoder for {@link VaultArgs} account data. */
@@ -147,6 +157,7 @@ export function getVaultEncoder(): FixedSizeEncoder<VaultArgs> {
       ["bump", getU8Encoder()],
       ["tokensBump", getU8Encoder()],
       ["bufferBump", getU8Encoder()],
+      ["seededOut", getU64Encoder()],
     ]),
     (value) => ({ ...value, discriminator: VAULT_DISCRIMINATOR }),
   );
@@ -176,6 +187,7 @@ export function getVaultDecoder(): FixedSizeDecoder<Vault> {
     ["bump", getU8Decoder()],
     ["tokensBump", getU8Decoder()],
     ["bufferBump", getU8Decoder()],
+    ["seededOut", getU64Decoder()],
   ]);
 }
 
@@ -243,5 +255,5 @@ export async function fetchAllMaybeVault(
 }
 
 export function getVaultSize(): number {
-  return 292;
+  return 300;
 }

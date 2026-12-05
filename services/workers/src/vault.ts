@@ -4,15 +4,17 @@
  *  2. buffer: top up to VAULT_DEFAULTS.bufferBps of the tokens' value from the keeper's mUSDC
  *     (`deposit_usdc`, so the desk holds shares for it, never a gift to holders);
  *  3. hedge (I5): close the short when nothing is deposited, open one when there is none,
- *     and close + reopen when it drifts more than rebalanceDriftBps from tokens × mark;
- *  4. funding (S-R6): hourly, the Phoenix funding a short of that notional earns (or pays),
- *     moved between the keeper and the buffer with the rate on-chain as evidence.
+ *     and close + reopen when its size in tokens drifts more than rebalanceDriftBps from the tokens
+ *     held, or price moved marginResetBps against it (fresh margin before liquidation);
+ *  4. funding (S-R6): hourly, Phoenix's realized funding rates since the last post
+ *     (/v1/funding/{symbol}/rates) on the short's notional, moved between the keeper and the
+ *     buffer with the average rate on-chain as evidence.
  * Each transaction leads with the oracle's price post, so the program sees a fresh mark.
  */
 import { randomBytes } from "node:crypto";
 import { AccountRole, address, getAddressEncoder, getProgramDerivedAddress, type Address, type Instruction, type KeyPairSigner } from "@solana/kit";
 import type { Redis } from "ioredis";
-import { associatedTokenAddress, sim, token2022Ata, TOKEN_2022_PROGRAM_ADDRESS, vault } from "@desk/sdk";
+import { associatedTokenAddress, sim, token2022Ata, TOKEN_2022_PROGRAM_ADDRESS, vault, vaultHedgeDriftBps, vaultShortMoveBps } from "@desk/sdk";
 import { VAULT_DEFAULTS } from "@desk/shared";
 import { PhoenixClient, toPriceE8, type PhoenixStat } from "@desk/venues";
 import { log } from "./lib/chain.js";
@@ -112,8 +114,8 @@ async function keepOne(ctx: VaultCtx, v: VaultRow, st: PhoenixStat | undefined):
 
   // 2. Buffer top-up (10% hysteresis so it doesn't trickle every tick).
   const target = (value * BUFFER_BPS) / BPS;
-  if (tokens > 0n && (buffer + shortMargin) * 10n < target * 9n) {
-    const amount = target - buffer - shortMargin;
+  if (tokens > 0n && (buffer + shortMargin + v.seededOut) * 10n < target * 9n) {
+    const amount = target - buffer - shortMargin - v.seededOut;
     const user = ctx.keeper.address;
     const ix = await vault.getDepositUsdcInstructionAsync(
       {
@@ -139,10 +141,11 @@ async function keepOne(ctx: VaultCtx, v: VaultRow, st: PhoenixStat | undefined):
   }
 
   // 3. Hedge.
-  const notional = short?.exists ? short.data.notional : 0n;
-  const drift = value === 0n ? (notional > 0n ? BPS : 0n) : ((notional > value ? notional - value : value - notional) * BPS) / value;
+  const sd = short?.exists ? short.data : null;
+  const drift = vaultHedgeDriftBps(tokens, sd);
+  const moved = mark > (sd?.entryPriceE8 ?? 0n) ? vaultShortMoveBps(mark, sd) : 0n;
   const ixs: Instruction[] = [];
-  if (v.hasShort && short?.exists && (tokens === 0n || drift > BigInt(VAULT_DEFAULTS.rebalanceDriftBps))) {
+  if (v.hasShort && short?.exists && (tokens === 0n || drift > BigInt(VAULT_DEFAULTS.rebalanceDriftBps) || moved > BigInt(VAULT_DEFAULTS.marginResetBps))) {
     ixs.push(await hedgeIx(ctx, v, "close", v.shortPosition));
   }
   const needOpen = tokens > 0n && value > 1_000_000n && (!v.hasShort || ixs.length > 0);
@@ -159,42 +162,56 @@ async function keepOne(ctx: VaultCtx, v: VaultRow, st: PhoenixStat | undefined):
     did.push(tokens === 0n ? "hedge close (nothing deposited)" : `hedge ${ixs.length === 2 ? "rebalance" : "open"} (drift ${Number(drift) / 100}%)`);
   }
 
-  // 4. Funding, hourly, on the short as it stood.
-  if (short?.exists && !ixs.length && st.current_funding_rate !== undefined) {
+  // 4. Funding, hourly: Phoenix's realized hourly rates since the last post, on the short's notional.
+  if (short?.exists && !ixs.length) {
     const key = `vault:funding:${v.symbolStr}`;
     const nowS = Math.floor(ctx.now().getTime() / 1000);
     const last = Number((await ctx.redis.get(key)) ?? 0);
     if (!last) await ctx.redis.set(key, String(nowS));
     else if (nowS - last >= VAULT_DEFAULTS.fundingEveryS) {
-      const hours = Math.min(nowS - last, 2 * VAULT_DEFAULTS.fundingEveryS) / 3600;
-      const rate = st.current_funding_rate;
-      const cap = (short.data.notional * BigInt(VAULT_DEFAULTS.maxFundingBps)) / BPS;
-      let amount = BigInt(Math.round(Number(short.data.notional) * rate * hours));
-      if (amount > cap) amount = cap;
-      if (amount < -cap) amount = -cap;
-      if (amount < 0n && -amount > buffer) amount = -buffer;
-      const ix = vault.getAccrueFundingInstruction(
-        {
-          keeper: ctx.keeper,
-          config: (await vault.findConfigPda({ programAddress }))[0],
-          vault: v.address,
-          shortPosition: v.shortPosition,
-          buffer: v.buffer,
-          keeperUsdc: await associatedTokenAddress(ctx.keeper.address, ctx.mint),
-          usdcMint: ctx.mint,
-          tokenProgram: TOKEN,
-          amount,
-          rateE9PerH: BigInt(Math.round(rate * 1e9)),
-          periodS: Math.round(hours * 3600),
-        },
-        { programAddress },
-      );
-      await send([ix], ctx.keeper);
-      await ctx.redis.set(key, String(nowS));
-      did.push(`funding ${Number(amount) / 1e6} @ ${(rate * 100).toFixed(4)}%/h`);
+      const rates = await realizedFunding(v.symbolStr, last, nowS);
+      if (rates.length) {
+        const sum = rates.reduce((a, r) => a + r.rate, 0);
+        const cap = (short.data.notional * BigInt(VAULT_DEFAULTS.maxFundingBps)) / BPS;
+        let amount = BigInt(Math.round(Number(short.data.notional) * sum));
+        if (amount > cap) amount = cap;
+        if (amount < -cap) amount = -cap;
+        if (amount < 0n && -amount > buffer) amount = -buffer;
+        const periodS = rates.at(-1)!.ts - last;
+        const ix = vault.getAccrueFundingInstruction(
+          {
+            keeper: ctx.keeper,
+            config: (await vault.findConfigPda({ programAddress }))[0],
+            vault: v.address,
+            shortPosition: v.shortPosition,
+            buffer: v.buffer,
+            keeperUsdc: await associatedTokenAddress(ctx.keeper.address, ctx.mint),
+            usdcMint: ctx.mint,
+            tokenProgram: TOKEN,
+            amount,
+            rateE9PerH: BigInt(Math.round((sum / rates.length) * 1e9)),
+            periodS: Math.max(1, periodS),
+          },
+          { programAddress },
+        );
+        await send([ix], ctx.keeper);
+        await ctx.redis.set(key, String(rates.at(-1)!.ts));
+        did.push(`funding ${Number(amount) / 1e6} over ${rates.length}h @ avg ${((sum / rates.length) * 100).toFixed(5)}%/h`);
+      }
     }
   }
   return did;
+}
+
+/** Phoenix's realized hourly funding in (fromS, toS], as fractions of notional (+ = longs paid shorts). */
+async function realizedFunding(symbol: string, fromS: number, toS: number): Promise<{ ts: number; rate: number }[]> {
+  const r = await fetch(`https://perp-api.phoenix.trade/v1/funding/${symbol}/rates?startTime=${(fromS + 1) * 1000}&endTime=${toS * 1000}&limit=1000`);
+  if (!r.ok) return [];
+  const body = (await r.json()) as { rates?: { timestamp: number | string; fundingRatePercentage: string }[] };
+  return (body.rates ?? [])
+    .map((x) => ({ ts: typeof x.timestamp === "number" ? x.timestamp : Math.floor(Date.parse(x.timestamp) / 1000), rate: Number(x.fundingRatePercentage) / 100 }))
+    .filter((x) => x.ts > fromS && x.ts <= toS && Number.isFinite(x.rate))
+    .sort((a, b) => a.ts - b.ts);
 }
 
 function u64le(n: bigint): Uint8Array {

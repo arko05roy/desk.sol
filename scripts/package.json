@@ -10,6 +10,7 @@
     "@anchor-lang/core": "^1.2.2",
     "@desk/api": "workspace:*",
     "@desk/db": "workspace:*",
+    "@desk/quote": "workspace:*",
     "@desk/sdk": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/venues": "workspace:*",

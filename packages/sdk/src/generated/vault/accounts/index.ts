@@ -8,4 +8,5 @@
 
 export * from "./config.js";
 export * from "./depositor.js";
+export * from "./seedRecord.js";
 export * from "./vault.js";

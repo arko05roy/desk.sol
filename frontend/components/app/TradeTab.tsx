@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { api, errorText, explorerTx } from "@/lib/api";
 import { failText } from "@/lib/fail";
 import { pct, price, signedUsd, toUsd, usd, usdBase, usdShort } from "@/lib/format";
-import { useNow, usePerpMarkets, usePerpTrades, usePositions } from "@/lib/hooks";
+import { useNow, usePerpMarkets, usePerpTrades, usePositions, useStocks } from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
 import { brandColor, Ticker } from "./moment-ui";
@@ -143,6 +143,13 @@ function Ticket({ m }: { m: PerpMarket }) {
   const now = useNow(1000);
   const [side, setSide] = useState<Side | null>(null);
   const [refundOn, setRefundOn] = useState(false);
+  // S4: pay a refunded trade with held tokens of another symbol (sold at mark in the same tx).
+  const [payWith, setPayWith] = useState<string | null>(null);
+  const stocks = useStocks(w.address);
+  const payable = useMemo(
+    () => (stocks.data?.stocks ?? []).filter((x) => x.symbol !== m.symbol && BigInt(x.held ?? "0") > BigInt(0)),
+    [stocks.data, m.symbol],
+  );
   const lim = refundOn ? REFUND : PLAIN;
   const [preset, setPreset] = useState<number | null>(PLAIN.initial);
   const [custom, setCustom] = useState("");
@@ -248,7 +255,12 @@ function Ticket({ m }: { m: PerpMarket }) {
           if (!isRefunded(fresh) || !fresh.tradable) throw new DeskApiError(409, localReason(fresh.reason) ?? "Not open for trading right now.");
           cur = fresh;
         }
-        const built = await api.buildRefunded({ quoteId: cur.id, user: w.address });
+        const built = await api.buildRefunded({ quoteId: cur.id, user: w.address, ...(payWith ? { payWith } : {}) });
+        if (built.preTx) {
+          // The token sale didn't fit in the trade's transaction: it goes first.
+          setStep("sign");
+          await sendTransaction(await w.signTransaction(fromBase64(built.preTx)));
+        }
         setStep("sign");
         const signed = await w.signTransaction(fromBase64(built.tx));
         setStep("send");
@@ -508,6 +520,22 @@ function Ticket({ m }: { m: PerpMarket }) {
       {qErr && <p className="note note-warn">{qErr}</p>}
       {q && isRefusal(q) && <p className="note note-info">{localReason(q.reason)}</p>}
       {q && !isRefusal(q) && !q.tradable && <p className="note note-info">{localReason(q.reason)} The numbers above are a preview.</p>}
+      {refundOn && payable.length > 0 && (
+        <label className="qrow tt-paywith">
+          <span className="k">
+            Pay with
+            <span>Sells the tokens at the Phoenix price in the same step</span>
+          </span>
+          <select className="num v" value={payWith ?? ""} onChange={(e) => setPayWith(e.target.value || null)} aria-label="Pay with">
+            <option value="">USDC</option>
+            {payable.map((x) => (
+              <option key={x.symbol} value={x.symbol}>
+                {x.ticker} ({Number(BigInt(x.held ?? "0")) / 1e6} held)
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {refundOn && win && (
         <p className="note note-info">
           This refund window runs to {clock(win.endTs)}. The trade closes by {clock(win.closeBy)} if it&apos;s still open, and the refund pays if any posted {m.symbol} price

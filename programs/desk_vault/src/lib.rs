@@ -13,6 +13,7 @@ pub mod admin;
 pub mod error;
 pub mod keeper;
 pub mod nav;
+pub mod refund;
 pub mod state;
 pub mod user;
 
@@ -20,6 +21,7 @@ use anchor_lang::prelude::*;
 
 pub use admin::*;
 pub use keeper::*;
+pub use refund::*;
 pub use state::*;
 pub use user::*;
 
@@ -74,5 +76,20 @@ pub mod desk_vault {
         period_s: u32,
     ) -> Result<()> {
         keeper::handle_accrue_funding(ctx, amount, rate_e9_per_h, period_s)
+    }
+
+    /// Keeper: one whitelisted pm-AMM LP call as the vault's LP PDA (S3).
+    pub fn pm_lp<'info>(ctx: Context<'info, PmLp<'info>>, data: Vec<u8>) -> Result<()> {
+        refund::handle_pm_lp(ctx, data)
+    }
+
+    /// Keeper: book a resolved touch market's result and close its record.
+    pub fn close_seed(ctx: Context<CloseSeed>) -> Result<()> {
+        refund::handle_close_seed(ctx)
+    }
+
+    /// Admin: grow a pre-S3 vault account to the current layout.
+    pub fn migrate_vault(ctx: Context<MigrateVault>) -> Result<()> {
+        refund::handle_migrate_vault(ctx)
     }
 }

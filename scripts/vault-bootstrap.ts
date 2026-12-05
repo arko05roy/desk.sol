@@ -52,7 +52,7 @@ for (const a of syms) {
   const name = new TextDecoder().decode(Uint8Array.from(s.symbol)).replace(/\0+$/, "");
   const pda = async (seed: string) => (await getProgramDerivedAddress({ programAddress, seeds: [seed, Uint8Array.from(s.symbol)] }))[0];
   const v = await pda("vault");
-  if ((await vault.fetchMaybeVault(rpc, v)).exists) continue;
+  if ((await rpc.getAccountInfo(v, { encoding: "base64" }).send()).value) continue;
   const ix = await vault.getInitVaultInstructionAsync(
     { admin, usdcMint, spotSymbol: a.pubkey, vault: v, tokens: await pda("tokens"), buffer: await pda("buffer"), mint: s.mint, token2022Program: TOKEN22, usdcTokenProgram: TOKEN },
     { programAddress },
@@ -64,3 +64,18 @@ for (const a of syms) {
   }
 }
 console.log(`vaults created: ${created} of ${syms.length} symbols`);
+
+// S3: grow pre-S3 vault accounts (292 bytes) to the current layout.
+const old = await rpc
+  .getProgramAccounts(programAddress, { encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ dataSize: 292n }] })
+  .send();
+let migrated = 0;
+for (let i = 0; i < old.length; i += 8) {
+  const ixs = await Promise.all(old.slice(i, i + 8).map((a) => vault.getMigrateVaultInstructionAsync({ admin, vault: a.pubkey }, { programAddress })));
+  if (DRY) console.log(`would migrate ${ixs.length}`);
+  else {
+    await send(ixs, admin);
+    migrated += ixs.length;
+  }
+}
+console.log(`vaults migrated: ${migrated} of ${old.length}`);

@@ -159,7 +159,7 @@ export const EarnVault = z
     /** The hedge short (0 when none). */
     shortNotional: baseUnits,
     shortEntry: z.number().nullable(),
-    /** |short − tokens × mark| / (tokens × mark), bps. I5 holds while ≤ 200. */
+    /** |short size in tokens − tokens held| / tokens held, bps. I5 holds while ≤ 200. */
     hedgeDriftBps: z.number().int(),
     nav: baseUnits,
     totalShares: baseUnits,
@@ -172,7 +172,7 @@ export const EarnVault = z
     net: signedBaseUnits,
     /** net / deposits, annualised over the vault's age; null while too young or empty. */
     apySoFar: z.number().nullable(),
-    /** Phoenix's funding on this market right now, annualised (what a short earns). */
+    /** Phoenix's realized funding over the last 24 h, annualised (what a short earns). */
     fundingNowApr: z.number().nullable(),
     createdAt: z.iso.datetime(),
     you: EarnPosition.nullable(),

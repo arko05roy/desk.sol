@@ -126,8 +126,16 @@ impl<'info> UserOp<'info> {
             &self.sim_market,
             mark,
         )?;
-        let n = nav::nav(self.tokens.amount, self.buffer.amount, short, mark)
-            .ok_or(VaultError::Overflow)?;
+        let n = nav::nav(
+            self.tokens.amount,
+            self.buffer
+                .amount
+                .checked_add(self.vault.seeded_out)
+                .ok_or(VaultError::Overflow)?,
+            short,
+            mark,
+        )
+        .ok_or(VaultError::Overflow)?;
         Ok((mark, n))
     }
 

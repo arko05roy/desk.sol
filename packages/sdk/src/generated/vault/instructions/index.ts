@@ -8,11 +8,14 @@
 
 export * from "./accrueFunding.js";
 export * from "./clearShort.js";
+export * from "./closeSeed.js";
 export * from "./closeShort.js";
 export * from "./deposit.js";
 export * from "./depositUsdc.js";
 export * from "./initConfig.js";
 export * from "./initVault.js";
+export * from "./migrateVault.js";
 export * from "./openShort.js";
+export * from "./pmLp.js";
 export * from "./setParams.js";
 export * from "./withdraw.js";

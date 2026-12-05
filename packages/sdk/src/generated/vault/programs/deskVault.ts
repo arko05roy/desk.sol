@@ -37,57 +37,72 @@ import {
 import {
   getConfigCodec,
   getDepositorCodec,
+  getSeedRecordCodec,
   getVaultCodec,
   type Config,
   type ConfigArgs,
   type Depositor,
   type DepositorArgs,
+  type SeedRecord,
+  type SeedRecordArgs,
   type Vault,
   type VaultArgs,
 } from "../accounts/index.js";
 import {
   getAccrueFundingInstructionAsync,
   getClearShortInstruction,
+  getCloseSeedInstructionAsync,
   getCloseShortInstructionAsync,
   getDepositInstructionAsync,
   getDepositUsdcInstructionAsync,
   getInitConfigInstructionAsync,
   getInitVaultInstructionAsync,
+  getMigrateVaultInstructionAsync,
   getOpenShortInstructionAsync,
+  getPmLpInstructionAsync,
   getSetParamsInstructionAsync,
   getWithdrawInstructionAsync,
   parseAccrueFundingInstruction,
   parseClearShortInstruction,
+  parseCloseSeedInstruction,
   parseCloseShortInstruction,
   parseDepositInstruction,
   parseDepositUsdcInstruction,
   parseInitConfigInstruction,
   parseInitVaultInstruction,
+  parseMigrateVaultInstruction,
   parseOpenShortInstruction,
+  parsePmLpInstruction,
   parseSetParamsInstruction,
   parseWithdrawInstruction,
   type AccrueFundingAsyncInput,
   type ClearShortInput,
+  type CloseSeedAsyncInput,
   type CloseShortAsyncInput,
   type DepositAsyncInput,
   type DepositUsdcAsyncInput,
   type InitConfigAsyncInput,
   type InitVaultAsyncInput,
+  type MigrateVaultAsyncInput,
   type OpenShortAsyncInput,
   type ParsedAccrueFundingInstruction,
   type ParsedClearShortInstruction,
+  type ParsedCloseSeedInstruction,
   type ParsedCloseShortInstruction,
   type ParsedDepositInstruction,
   type ParsedDepositUsdcInstruction,
   type ParsedInitConfigInstruction,
   type ParsedInitVaultInstruction,
+  type ParsedMigrateVaultInstruction,
   type ParsedOpenShortInstruction,
+  type ParsedPmLpInstruction,
   type ParsedSetParamsInstruction,
   type ParsedWithdrawInstruction,
+  type PmLpAsyncInput,
   type SetParamsAsyncInput,
   type WithdrawAsyncInput,
 } from "../instructions/index.js";
-import { findConfigPda, findDepositorPda } from "../pdas/index.js";
+import { findConfigPda, findDepositorPda, findLpPda, findRecordPda } from "../pdas/index.js";
 
 export const DESK_VAULT_PROGRAM_ADDRESS =
   "HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy" as Address<"HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy">;
@@ -95,6 +110,7 @@ export const DESK_VAULT_PROGRAM_ADDRESS =
 export enum DeskVaultAccount {
   Config,
   Depositor,
+  SeedRecord,
   Vault,
 }
 
@@ -128,6 +144,17 @@ export function identifyDeskVaultAccount(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([31, 149, 189, 11, 90, 67, 65, 128]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultAccount.SeedRecord;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([211, 8, 232, 43, 2, 152, 117, 119]),
       ),
       0,
@@ -143,6 +170,8 @@ export function identifyDeskVaultAccount(
 
 export enum DeskVaultEvent {
   FundingAccrued,
+  SeedClosed,
+  SeedMoved,
   ShortClosed,
   ShortOpened,
   VaultFlow,
@@ -162,6 +191,28 @@ export function identifyDeskVaultEvent(
     )
   ) {
     return DeskVaultEvent.FundingAccrued;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([33, 225, 92, 65, 25, 236, 190, 236]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultEvent.SeedClosed;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([27, 6, 61, 15, 41, 148, 87, 105]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultEvent.SeedMoved;
   }
   if (
     containsBytes(
@@ -202,12 +253,15 @@ export function identifyDeskVaultEvent(
 export enum DeskVaultInstruction {
   AccrueFunding,
   ClearShort,
+  CloseSeed,
   CloseShort,
   Deposit,
   DepositUsdc,
   InitConfig,
   InitVault,
+  MigrateVault,
   OpenShort,
+  PmLp,
   SetParams,
   Withdraw,
 }
@@ -237,6 +291,17 @@ export function identifyDeskVaultInstruction(
     )
   ) {
     return DeskVaultInstruction.ClearShort;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([213, 185, 16, 218, 211, 184, 99, 132]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultInstruction.CloseSeed;
   }
   if (
     containsBytes(
@@ -297,12 +362,34 @@ export function identifyDeskVaultInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([139, 151, 25, 211, 120, 164, 24, 215]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultInstruction.MigrateVault;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([66, 191, 209, 162, 3, 36, 159, 99]),
       ),
       0,
     )
   ) {
     return DeskVaultInstruction.OpenShort;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([7, 69, 57, 68, 187, 111, 180, 53]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultInstruction.PmLp;
   }
   if (
     containsBytes(
@@ -339,12 +426,17 @@ export type ParsedDeskVaultInstruction<
       instructionType: DeskVaultInstruction.AccrueFunding;
     } & ParsedAccrueFundingInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.ClearShort } & ParsedClearShortInstruction<TProgram>)
+  | ({ instructionType: DeskVaultInstruction.CloseSeed } & ParsedCloseSeedInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.CloseShort } & ParsedCloseShortInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.Deposit } & ParsedDepositInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.DepositUsdc } & ParsedDepositUsdcInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.InitConfig } & ParsedInitConfigInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.InitVault } & ParsedInitVaultInstruction<TProgram>)
+  | ({
+      instructionType: DeskVaultInstruction.MigrateVault;
+    } & ParsedMigrateVaultInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.OpenShort } & ParsedOpenShortInstruction<TProgram>)
+  | ({ instructionType: DeskVaultInstruction.PmLp } & ParsedPmLpInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.SetParams } & ParsedSetParamsInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.Withdraw } & ParsedWithdrawInstruction<TProgram>);
 
@@ -365,6 +457,13 @@ export function parseDeskVaultInstruction<TProgram extends string>(
       return {
         instructionType: DeskVaultInstruction.ClearShort,
         ...parseClearShortInstruction(instruction),
+      };
+    }
+    case DeskVaultInstruction.CloseSeed: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskVaultInstruction.CloseSeed,
+        ...parseCloseSeedInstruction(instruction),
       };
     }
     case DeskVaultInstruction.CloseShort: {
@@ -402,12 +501,23 @@ export function parseDeskVaultInstruction<TProgram extends string>(
         ...parseInitVaultInstruction(instruction),
       };
     }
+    case DeskVaultInstruction.MigrateVault: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskVaultInstruction.MigrateVault,
+        ...parseMigrateVaultInstruction(instruction),
+      };
+    }
     case DeskVaultInstruction.OpenShort: {
       assertIsInstructionWithAccounts(instruction);
       return {
         instructionType: DeskVaultInstruction.OpenShort,
         ...parseOpenShortInstruction(instruction),
       };
+    }
+    case DeskVaultInstruction.PmLp: {
+      assertIsInstructionWithAccounts(instruction);
+      return { instructionType: DeskVaultInstruction.PmLp, ...parsePmLpInstruction(instruction) };
     }
     case DeskVaultInstruction.SetParams: {
       assertIsInstructionWithAccounts(instruction);
@@ -443,6 +553,8 @@ export type DeskVaultPlugin = {
 export type DeskVaultPluginAccounts = {
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
   depositor: ReturnType<typeof getDepositorCodec> & SelfFetchFunctions<DepositorArgs, Depositor>;
+  seedRecord: ReturnType<typeof getSeedRecordCodec> &
+    SelfFetchFunctions<SeedRecordArgs, SeedRecord>;
   vault: ReturnType<typeof getVaultCodec> & SelfFetchFunctions<VaultArgs, Vault>;
 };
 
@@ -455,6 +567,10 @@ export type DeskVaultPluginInstructions = {
     input: ClearShortInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getClearShortInstruction> & SelfPlanAndSendFunctions;
+  closeSeed: (
+    input: CloseSeedAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getCloseSeedInstructionAsync> & SelfPlanAndSendFunctions;
   closeShort: (
     input: CloseShortAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -475,10 +591,18 @@ export type DeskVaultPluginInstructions = {
     input: InitVaultAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getInitVaultInstructionAsync> & SelfPlanAndSendFunctions;
+  migrateVault: (
+    input: MigrateVaultAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getMigrateVaultInstructionAsync> & SelfPlanAndSendFunctions;
   openShort: (
     input: OpenShortAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getOpenShortInstructionAsync> & SelfPlanAndSendFunctions;
+  pmLp: (
+    input: PmLpAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getPmLpInstructionAsync> & SelfPlanAndSendFunctions;
   setParams: (
     input: SetParamsAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -491,7 +615,9 @@ export type DeskVaultPluginInstructions = {
 
 export type DeskVaultPluginPdas = {
   config: typeof findConfigPda;
+  record: typeof findRecordPda;
   depositor: typeof findDepositorPda;
+  lp: typeof findLpPda;
 };
 
 export type DeskVaultPluginRequirements = ClientWithRpc<
@@ -509,6 +635,7 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
         accounts: {
           config: addSelfFetchFunctions(client, getConfigCodec()),
           depositor: addSelfFetchFunctions(client, getDepositorCodec()),
+          seedRecord: addSelfFetchFunctions(client, getSeedRecordCodec()),
           vault: addSelfFetchFunctions(client, getVaultCodec()),
         },
         instructions: {
@@ -523,6 +650,13 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
             addSelfPlanAndSendFunctions(
               client,
               getClearShortInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          closeSeed: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getCloseSeedInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
@@ -561,10 +695,24 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
+          migrateVault: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getMigrateVaultInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           openShort: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
               getOpenShortInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          pmLp: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getPmLpInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
@@ -586,8 +734,16 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
         pdas: {
           config: (pdaConfig) =>
             findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          record: (seeds, pdaConfig) =>
+            findRecordPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
           depositor: (seeds, pdaConfig) =>
             findDepositorPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
+          lp: (seeds, pdaConfig) =>
+            findLpPda(seeds, {
               programAddress: pdaConfig?.programAddress ?? config.programAddress,
             }),
         },
