@@ -50,8 +50,9 @@ export function hourRuleText(p: {
 }): string {
   const at = (s: number) => `${iso(s).slice(0, 19).replace("T", " ")} UTC`;
   const parts = [
-    `Up if ${p.symbol}'s Phoenix mark price at ${at(p.endS)} is above its Phoenix mark price at ${at(p.startS)}; otherwise Down. A tie is Down.`,
-    "Each reference price is the first relayed Phoenix mark price posted on-chain at or after that time, if posted within 60 seconds; otherwise the last one posted before it.",
+    `Up if ${p.symbol}'s Phoenix mark price at ${at(p.endS)} is above its open price; otherwise Down. A tie is Down.`,
+    `The open price is the Phoenix mark price posted on-chain in the transaction that opened this market, at or just after ${at(p.startS)}.`,
+    "The closing price is the first relayed Phoenix mark price posted on-chain at or after the close, if posted within 60 seconds; otherwise the last one posted before it.",
   ];
   if (p.session !== "OPEN") {
     parts.push(

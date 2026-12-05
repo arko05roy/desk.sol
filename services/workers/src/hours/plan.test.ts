@@ -42,7 +42,8 @@ describe("rule text", () => {
   const base = { symbol: "NVDA", assetClass: "equities" as const, startS: h("2026-12-05T14:00:00Z"), endS: h("2026-12-05T15:00:00Z"), boundBps: 500 };
   it("open session: the plain rule, tie is Down", () => {
     const t = hourRuleText({ ...base, session: "OPEN" });
-    expect(t).toContain("at 2026-12-05 15:00:00 UTC is above its Phoenix mark price at 2026-12-05 14:00:00 UTC");
+    expect(t).toContain("Phoenix mark price at 2026-12-05 15:00:00 UTC is above its open price");
+    expect(t).toContain("in the transaction that opened this market, at or just after 2026-12-05 14:00:00 UTC");
     expect(t).toContain("A tie is Down.");
     expect(t).not.toContain("closed");
   });

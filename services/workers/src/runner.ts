@@ -18,6 +18,8 @@ import { connect, env, loadRole, log, simClient } from "./lib/chain.js";
 import { allTrades, roleSigner, rpc } from "./lib/kit.js";
 import { indexPricePosts } from "./price-indexer.js";
 import { hourCreator } from "./hours/creator.js";
+import { lpReclaimer, lpWithdrawer } from "./hours/lp.js";
+import { hourResolver } from "./hours/resolver.js";
 import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
 import { claimer, invariantChecker, keeper, liquidator, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
@@ -91,7 +93,9 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
     }
   };
   // v2: open this hour's markets first, so the creation tx's price post leads the hour.
-  if (process.env.HOURS_ENABLED !== "false") await step("hour-creator", () => hourCreator(ctx));
+  const hoursOn = process.env.HOURS_ENABLED !== "false";
+  if (hoursOn) await step("hour-creator", () => hourCreator(ctx));
+  if (hoursOn) await step("lp-withdrawer", () => lpWithdrawer(ctx));
   await step("market-creator", () => marketCreator(ctx));
   await step("snapshots", () => snapshots(ctx));
   let trades: Awaited<ReturnType<typeof allTrades>> | undefined;
@@ -106,6 +110,10 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
       const report = await invariantChecker(ctx, (trades = await allTrades(ctx.routerProgram)));
       await ctx.redis.set(INVARIANT_KEY, JSON.stringify(report));
     });
+  }
+  if (hoursOn) {
+    await step("hour-resolver", () => hourResolver(ctx));
+    await step("lp-reclaimer", () => lpReclaimer(ctx));
   }
 
   // Every landed price post (relay + user txs) into price_posts: the evidence base for
