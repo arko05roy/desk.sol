@@ -1,0 +1,40 @@
+[package]
+name = "desk_spot"
+version = "0.1.0"
+description = "desk.sol devnet test stock tokens: buy and sell at the relayed Phoenix mark ± spread (PRD-stocks §3.1)"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "desk_spot"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "desk_perp_sim/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = { version = "1.2.0", features = ["init-if-needed"] }
+anchor-spl = "1.2.0"
+desk_perp_sim = { path = "../desk_perp_sim", features = ["cpi"] }
+
+[dev-dependencies]
+litesvm = "0.18.3"
+litesvm-token = "0.18.3"
+solana-account = "4"
+solana-clock = "3"
+solana-instruction = "3"
+solana-keypair = "3"
+solana-message = "4"
+solana-sdk-ids = "3"
+solana-signer = "3"
+solana-transaction = "4"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

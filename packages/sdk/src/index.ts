@@ -9,7 +9,9 @@
  */
 export * as router from "./generated/router/index.js";
 export * as sim from "./generated/sim/index.js";
+export * as spot from "./generated/spot/index.js";
 export * from "./trade.js";
+export * from "./spot-helpers.js";
 export * from "./hours.js";
 export * from "./api.js";
 export * from "./legacy.js";

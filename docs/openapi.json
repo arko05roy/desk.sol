@@ -1469,6 +1469,137 @@
         }
       }
     },
+    "/stocks": {
+      "get": {
+        "summary": "Devnet test stock tokens of the 59 Trade-tab markets, with live price and the wallet's holdings",
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockList"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "desk_spot not set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stocks/quote": {
+      "post": {
+        "summary": "Price a buy (USD in) or sell (tokens in) at the Phoenix mark ± spread",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockQuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`tradable=false` with a reason when it can't fill now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockQuote"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such symbol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Amount out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stocks/build": {
+      "post": {
+        "summary": "Build the one-signature buy or sell transaction (oracle price post pre-signed)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockBuildRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sign `tx` and send it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockBuildResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not tradable now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "451": {
+            "description": "Region blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vault": {
       "get": {
         "summary": "Public vault report: LP P&L and fees per symbol, session and weekend",
@@ -4210,6 +4341,272 @@
           "closeBy",
           "refundCutoffTs",
           "openPrice"
+        ],
+        "additionalProperties": false
+      },
+      "StockRow": {
+        "$id": "#/components/schemas/StockRow",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "assetClass": {
+            "type": "string",
+            "enum": [
+              "equities",
+              "commodities",
+              "fx"
+            ]
+          },
+          "mint": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 44
+          },
+          "price": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "mainnet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "held": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "symbol",
+          "ticker",
+          "name",
+          "assetClass",
+          "mint",
+          "price",
+          "fresh",
+          "mainnet",
+          "held",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "StockList": {
+        "$id": "#/components/schemas/StockList",
+        "type": "object",
+        "properties": {
+          "stocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockRow"
+            }
+          },
+          "spreadBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "offHours": {
+            "type": "boolean"
+          },
+          "walletRoom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "stocks",
+          "spreadBps",
+          "offHours",
+          "walletRoom"
+        ],
+        "additionalProperties": false
+      },
+      "StockQuoteRequest": {
+        "$id": "#/components/schemas/StockQuoteRequest",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "amountUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "tokens": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          }
+        },
+        "required": [
+          "symbol",
+          "side"
+        ],
+        "additionalProperties": false
+      },
+      "StockQuote": {
+        "$id": "#/components/schemas/StockQuote",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "markPrice": {
+            "type": "number"
+          },
+          "spreadBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "fillPrice": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "usdc": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "minOut": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "offHours": {
+            "type": "boolean"
+          },
+          "priceLabel": {
+            "type": "string"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "symbol",
+          "ticker",
+          "side",
+          "markPrice",
+          "spreadBps",
+          "fillPrice",
+          "tokens",
+          "usdc",
+          "minOut",
+          "offHours",
+          "priceLabel",
+          "tradable",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "StockBuildRequest": {
+        "$id": "#/components/schemas/StockBuildRequest",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "amountUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "tokens": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "user": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 44
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "StockBuildResponse": {
+        "$id": "#/components/schemas/StockBuildResponse",
+        "type": "object",
+        "properties": {
+          "quote": {
+            "$ref": "#/components/schemas/StockQuote"
+          },
+          "tx": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote",
+          "tx"
         ],
         "additionalProperties": false
       }

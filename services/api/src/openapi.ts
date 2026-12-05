@@ -263,6 +263,27 @@ export function buildOpenApi() {
           responses: { 200: ok("PerpTradeList"), 400: err("user is required") },
         },
       },
+      "/stocks": {
+        get: {
+          summary: "Devnet test stock tokens of the 59 Trade-tab markets, with live price and the wallet's holdings",
+          parameters: [{ name: "user", in: "query", required: false, schema: { type: "string" } }],
+          responses: { 200: ok("StockList"), 503: err("desk_spot not set up") },
+        },
+      },
+      "/stocks/quote": {
+        post: {
+          summary: "Price a buy (USD in) or sell (tokens in) at the Phoenix mark ± spread",
+          requestBody: { required: true, ...json("StockQuoteRequest") },
+          responses: { 200: ok("StockQuote", "`tradable=false` with a reason when it can't fill now"), 404: err("No such symbol"), 422: err("Amount out of range") },
+        },
+      },
+      "/stocks/build": {
+        post: {
+          summary: "Build the one-signature buy or sell transaction (oracle price post pre-signed)",
+          requestBody: { required: true, ...json("StockBuildRequest") },
+          responses: { 200: ok("StockBuildResponse", "Sign `tx` and send it"), 409: err("Not tradable now"), 451: err("Region blocked") },
+        },
+      },
       "/vault": { get: { summary: "Public vault report: LP P&L and fees per symbol, session and weekend", responses: { 200: ok("VaultReport"), 503: err("No report yet") } } },
       "/resolutions": {
         get: {

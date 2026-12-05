@@ -59,6 +59,26 @@ export const WINDOW_DEFAULTS = {
   marketCreateLeadS: 48 * 3_600,
 } as const;
 
+/** Stocks flow, test tokens (PRD-stocks §3.1). Env overrides: SPOT_SPREAD_BPS, SPOT_MAX_USD. */
+export const SPOT_DEFAULTS = {
+  programId: "Cmk8HfFGD4wBNaFJtKGVns4ziAmLRo4bHnKPftSgHkNp",
+  /** Spread in session / off-hours (weekend mark is Phoenix-internal, R7). */
+  spreadSessionBps: 30,
+  spreadOffhoursBps: 80,
+  /** Per-wallet cap on net USD bought, all symbols. */
+  maxWalletUsd: 1_000,
+  /** Per-symbol cap on tokens outstanding × mark: the issuer's price risk. */
+  maxOutstandingUsd: 10_000,
+  /** The relayed mark must be at most this old at fill. */
+  maxPriceAgeS: 30,
+  /** Buy sheet presets and custom range, USD. */
+  presetsUsd: [20, 50, 100] as const,
+  minUsd: 5,
+  maxUsd: 1_000,
+  /** Reserve seed per symbol above liability, so a price rise doesn't break I4 at once. */
+  reserveSeedUsd: 5,
+} as const;
+
 /** A price older than this pauses trading on the moment. */
 export const MAX_PRICE_AGE_S = 60;
 

@@ -9,6 +9,11 @@
 import type {
   CloseResponse,
   PerpBuildRequest,
+  StockBuildRequest,
+  StockBuildResponse,
+  StockList,
+  StockQuote,
+  StockQuoteRequest,
   PerpBuildResponse,
   PerpMarketList,
   PerpQuote,
@@ -119,6 +124,11 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
     closePerp: (id: string, user: string) => call<CloseResponse>("POST", `/perps/${enc(id)}/close`, { user }),
     perpClosed: (id: string, signature: string) => call<PerpTradeView>("POST", `/perps/${enc(id)}/closed`, { signature }),
     perpPositions: (user: string) => call<PerpTradeList>("GET", `/perps/positions?user=${enc(user)}`).then((r) => r.trades),
+
+    // ── Stocks: devnet test tokens (PRD-stocks S1) ──
+    stocks: (user?: string | null) => call<StockList>("GET", user ? `/stocks?user=${enc(user)}` : "/stocks"),
+    stockQuote: (req: StockQuoteRequest) => call<StockQuote>("POST", "/stocks/quote", req),
+    buildStock: (req: StockBuildRequest) => call<StockBuildResponse>("POST", "/stocks/build", req),
 
     /** WS /live. `hour` adds Up/Down prices and the countdown for that hour. Returns a close function. */
     live(p: { symbols?: string[]; trade?: string; hour?: string }, onMessage: (m: LiveMessage | HourLiveMessage) => void): () => void {

@@ -13,14 +13,15 @@ import { Dialog } from "./Dialog";
 const LINKS = [
   { href: "/app", label: "This week" },
   { href: "/app/trade", label: "Trade" },
+  { href: "/app/stocks", label: "Stocks" },
   { href: "/app/trades", label: "Your trades" },
 ];
 
 const isActive = (path: string | null, href: string) =>
   href === "/app"
     ? path === "/app" || !!path?.startsWith("/app/m/")
-    : href === "/app/trade"
-      ? !!path?.startsWith("/app/trade")
+    : href === "/app/trade" || href === "/app/stocks"
+      ? !!path?.startsWith(href)
       : !!path?.startsWith(href) || !!path?.startsWith("/app/t/") || !!path?.startsWith("/app/p/");
 
 /** Static shell for the prerender; the live nav (with the current page marked) replaces it. */
@@ -49,7 +50,10 @@ function NavFrame({ path }: { path: string | null }) {
           ))}
         </ul>
         <div className="anav-right">
-          <span className="netchip" title="desk.sol runs on Solana devnet with test USDC. Nothing here is real money.">
+          <span
+            className="netchip"
+            title="desk.sol runs on Solana devnet with test USDC. Nothing here is real money."
+          >
             <i aria-hidden="true" />
             <span className="netchip-wide">Test network</span>
             <span className="sr-only">Solana devnet</span>
@@ -75,7 +79,12 @@ function WalletArea() {
   const [funds, setFunds] = useState(false);
   if (!w.address) {
     return (
-      <button type="button" className="abtn" onClick={() => w.setPickerOpen(true)} disabled={w.connecting}>
+      <button
+        type="button"
+        className="abtn"
+        onClick={() => w.setPickerOpen(true)}
+        disabled={w.connecting}
+      >
         {w.connecting ? "Connecting…" : "Connect wallet"}
       </button>
     );
@@ -119,7 +128,14 @@ function WalletMenu({ onFunds }: { onFunds: () => void }) {
   const addr = w.address!;
   return (
     <div className="wallet" ref={root}>
-      <button ref={btn} type="button" className="abtn abtn-line wallet-btn" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+      <button
+        ref={btn}
+        type="button"
+        className="abtn abtn-line wallet-btn"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((o) => !o)}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- wallet icons are data URIs */}
         {w.wallet?.icon && <img src={w.wallet.icon} alt="" />}
         <span className="num">{shortAddr(addr)}</span>
@@ -156,7 +172,11 @@ function WalletMenu({ onFunds }: { onFunds: () => void }) {
           <a role="menuitem" href={explorerAddress(addr)} target="_blank" rel="noreferrer">
             View on Solana Explorer
           </a>
-          <button role="menuitem" type="button" onClick={() => (setOpen(false), void w.disconnect())}>
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => (setOpen(false), void w.disconnect())}
+          >
             Disconnect
           </button>
         </div>
@@ -170,7 +190,11 @@ export function ConnectDialog() {
   const w = useWallet();
   const [err, setErr] = useState<string | null>(null);
   return (
-    <Dialog open={w.pickerOpen} onClose={() => (w.setPickerOpen(false), setErr(null))} title="Connect a wallet">
+    <Dialog
+      open={w.pickerOpen}
+      onClose={() => (w.setPickerOpen(false), setErr(null))}
+      title="Connect a wallet"
+    >
       {w.wallets.length ? (
         <ul className="wlist">
           {w.wallets.map((x) => (
@@ -180,7 +204,9 @@ export function ConnectDialog() {
                 disabled={w.connecting}
                 onClick={() => {
                   setErr(null);
-                  w.connect(x).catch(() => setErr(`${x.name} didn't connect. Open it, unlock it, and try again.`));
+                  w.connect(x).catch(() =>
+                    setErr(`${x.name} didn't connect. Open it, unlock it, and try again.`),
+                  );
                 }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- wallet icons are data URIs */}
@@ -211,7 +237,9 @@ export function ConnectDialog() {
         </>
       )}
       {err && <p className="note note-bad">{err}</p>}
-      <p className="fine2">Switch the wallet to Solana devnet. desk.sol never holds your funds and never signs for you.</p>
+      <p className="fine2">
+        Switch the wallet to Solana devnet. desk.sol never holds your funds and never signs for you.
+      </p>
     </Dialog>
   );
 }
@@ -230,7 +258,11 @@ function AddFunds({ open, onClose }: { open: boolean; onClose: () => void }) {
     setErr(null);
     setRes(null);
     try {
-      const r = await fetch("/api/funds", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: w.address }) });
+      const r = await fetch("/api/funds", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ wallet: w.address }),
+      });
       if (!r.ok) throw new Error();
       setRes((await r.json()) as FundResult);
       setTimeout(bal.reload, 2500);
@@ -243,27 +275,59 @@ function AddFunds({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   return (
     <Dialog open={open} onClose={onClose} title="Add funds">
-      <p>On the test network, funds are free: 1,000 test USDC once an hour, and a little SOL for network fees when you run low.</p>
+      <p>
+        On the test network, funds are free: 1,000 test USDC once an hour, and a little SOL for
+        network fees when you run low.
+      </p>
       <div className="balrow">
         <div>
           <span className="label">Test USDC</span>
-          <span className="num v">{bal.data ? usd(bal.data.usdc) : <span className="sk" style={{ width: 90, height: 22 }} />}</span>
+          <span className="num v">
+            {bal.data ? (
+              usd(bal.data.usdc)
+            ) : (
+              <span className="sk" style={{ width: 90, height: 22 }} />
+            )}
+          </span>
         </div>
         <div>
           <span className="label">SOL for fees</span>
-          <span className="num v">{bal.data ? bal.data.sol.toFixed(3) : <span className="sk" style={{ width: 60, height: 22 }} />}</span>
+          <span className="num v">
+            {bal.data ? (
+              bal.data.sol.toFixed(3)
+            ) : (
+              <span className="sk" style={{ width: 60, height: 22 }} />
+            )}
+          </span>
         </div>
       </div>
       {res && (
         <div aria-live="polite" style={{ display: "grid", gap: 8 }}>
-          {res.usdc === "sent" && <p className="note note-ok">1,000 test USDC is on its way. It lands in a few seconds.</p>}
-          {res.usdc === "wait" && <p className="note note-warn">You already got test USDC this hour. Try again later.</p>}
-          {res.usdc === "failed" && <p className="note note-bad">The test USDC faucet didn&apos;t answer. Try again in a minute.</p>}
-          {res.sol === "sent" && <p className="note note-ok">0.2 SOL for network fees is on its way.</p>}
+          {res.usdc === "sent" && (
+            <p className="note note-ok">
+              1,000 test USDC is on its way. It lands in a few seconds.
+            </p>
+          )}
+          {res.usdc === "wait" && (
+            <p className="note note-warn">You already got test USDC this hour. Try again later.</p>
+          )}
+          {res.usdc === "failed" && (
+            <p className="note note-bad">
+              The test USDC faucet didn&apos;t answer. Try again in a minute.
+            </p>
+          )}
+          {res.sol === "sent" && (
+            <p className="note note-ok">0.2 SOL for network fees is on its way.</p>
+          )}
           {res.sol === "failed" && (
             <p className="note note-warn">
               The SOL faucet is busy. Get devnet SOL at{" "}
-              <a className="textlink" href="https://faucet.solana.com" target="_blank" rel="noreferrer">
+              <a
+                className="textlink"
+                href="https://faucet.solana.com"
+                target="_blank"
+                rel="noreferrer"
+              >
                 faucet.solana.com
               </a>
               .
@@ -271,8 +335,17 @@ function AddFunds({ open, onClose }: { open: boolean; onClose: () => void }) {
           )}
         </div>
       )}
-      {err && <p className="note note-bad" aria-live="polite">{err}</p>}
-      <button type="button" className="abtn abtn-go abtn-lg abtn-block" onClick={add} disabled={busy}>
+      {err && (
+        <p className="note note-bad" aria-live="polite">
+          {err}
+        </p>
+      )}
+      <button
+        type="button"
+        className="abtn abtn-go abtn-lg abtn-block"
+        onClick={add}
+        disabled={busy}
+      >
         {busy ? "Adding…" : "Add 1,000 test USDC"}
       </button>
     </Dialog>

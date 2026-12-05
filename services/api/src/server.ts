@@ -9,6 +9,7 @@ import { liveRoutes } from "./routes/live.js";
 import { INVARIANT_KEY, publicRoutes } from "./routes/public.js";
 import { hoursRoutes } from "./routes/hours.js";
 import { perpsRoutes } from "./routes/perps.js";
+import { stocksRoutes } from "./routes/stocks.js";
 import { momentsRoutes } from "./routes/moments.js";
 import { quoteRoutes } from "./routes/quote.js";
 import { tradesRoutes } from "./routes/trades.js";
@@ -41,6 +42,7 @@ export async function buildServer(deps: Deps) {
     await cronRoutes(a, deps);
     await hoursRoutes(a, deps);
     await perpsRoutes(a, deps);
+    await stocksRoutes(a, deps);
   });
   return app;
 }
