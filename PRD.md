@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–D done (C2 vault funding open), Phase E done except E4 hosting · updated 2026-12-05 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+> Status: Phases A–E done in the repo (C2 vault funding open; E4 waits on hosting accounts) · Phase F gate partly met, 3 decisions open (§7 Phase F) · updated 2026-12-05 · Target: full event-trade loop live on **Solana devnet**, served serverless on Vercel Hobby.
 
 ---
 
@@ -130,8 +130,10 @@ desk.sol/
   services/
     api/               # Fastify REST + WS
     workers/           # BullMQ or cron workers
-  apps/
-    web/               # Next.js frontend (Phase F, waits for brand assets)
+  frontend/            # Next.js app (landing page built; app screens are Phase F)
+  deploy/
+    api/               # Vercel entrypoint for desk-api + /cron/* workers
+  brand-assets/        # brand board + photography
   scripts/             # devnet bootstrap, seed, e2e simulation
   infra/               # docker-compose (postgres, redis), env templates
 ```
@@ -149,7 +151,8 @@ desk.sol/
 | pm-AMM | `@pm-amm/sdk` (`PmAmmClient.fromProvider`) and the Predict program | |
 | Phoenix (mainnet adapter) | `@ellipsis-labs/rise` and the REST `/v1/ix/*` builders | |
 | Prices | Phoenix mainnet mark price (`/v1/markets/stats/latest`), relayed on-chain by price-relay for the devnet sim; Pyth pull path kept for when a key exists (R5) | |
-| API | Node 22, Fastify, zod, Postgres + Drizzle, Redis + BullMQ | |
+| API | Node 22, Fastify, zod, Postgres + Drizzle, Redis | |
+| Hosting | Vercel Hobby (free, serverless): web + API functions; Neon Postgres, Upstash Redis; cron-job.org + GitHub Actions ping `/cron/*` | decided 2026-12-05, `docs/deploy-vercel.md` |
 | Frontend | Next.js App Router, Tailwind, shadcn/ui, wallet-standard (`@solana/react-hooks` / ConnectorKit) | |
 
 ---
@@ -210,8 +213,9 @@ interface ProtectionVenue {
 | GET | `/trades?user=` | The user's trades, with state |
 | GET | `/trades/:id` | Detail, including the result-card payload |
 | GET | `/trades/:id/card.png` | Shareable result card (OG image; rendered after brand assets) |
-| WS | `/ws` | Channels: `moment:{id}` (price, countdown, status), `trade:{id}` (P&L, state) |
-| GET | `/health`, `/invariants` | Ops |
+| WS | `/live?symbols=&trade=` | Prices every 2 s and the trade's state when it changes (`LiveMessage`) |
+| GET | `/health`, `/invariants`, `/status`, `/resolutions`, `/openapi.json` | Ops, public status and resolver log, contract |
+| GET/POST | `/cron/tick`, `/cron/calendar`, `/cron/markets` | Serverless workers (Bearer `CRON_SECRET`) |
 
 The server **never signs for the user**. It builds the transaction and the wallet signs it.
 
@@ -233,7 +237,7 @@ The server **never signs for the user**. It builds the transaction and the walle
 5. **claimer.** Calls `claim_winnings` for each user's YES tokens through the router. Claims settle to the user's ATA.
 6. **invariant-checker.** For each SETTLED trade, asserts `−realized_pnl ≤ max_loss` and alerts on any breach (brand.md §12 requires 100%).
 7. **sim-oracle-driver (devnet only).** It can replay a scripted "earnings gap" on a sim price feed for demos and e2e tests, so the devnet loop doesn't depend on real earnings timing.
-8. **price-relay (devnet).** Every 20 s, posts the Phoenix mark price of each active sim market with `post_prices`, 15 markets per transaction, signed by the `oracle` key. A price older than 60 s pauses the market on-chain. Costs about 0.04 SOL a day.
+8. **price-relay (devnet).** Posts the Phoenix mark price with `post_prices`, 15 markets per transaction, signed by the `oracle` key. A price older than 60 s pauses the market on-chain. **Serverless (E4):** no loop. Each open carries its own oracle-signed price post, and `/cron/tick` relays before the jobs that need a price. The 20 s loop (`pnpm --filter @desk/workers price-relay`) remains for the Docker path.
 
 ---
 
@@ -410,8 +414,16 @@ Each step ends with a **check** that must pass before the next step starts. Back
   - `docs/openapi.json` (OpenAPI 3.1, via zod's `z.toJSONSchema`) is generated with `pnpm --filter @desk/api openapi`, served live at `GET /openapi.json`, and CI fails if the committed copy is stale (`openapi:check`).
   - Typed client: `deskApi(baseUrl)` in `@desk/sdk` (moments, quote, buildTrade, submitted, trades, status, resolutions, `live` WS) throws `DeskApiError{status, message}` with the server's user-facing text. This is the Phase F pre-work the gate allows.
 
-### Phase F: Frontend (days 17–23). ⛔ Blocked until brand assets are delivered
-**Gate:** the work doesn't start until `/brand-assets/` contains:
+### Phase F: Frontend (days 17–23). 🟡 Gate partly met, waiting on 3 decisions
+**Gate status (2026-12-05):**
+- **Delivered:** `brand-assets/brand-board.png` (palette `#6B8F3D` grass, `#4F9CA6` sky, `#E7E9D6` paper, `#0B0B0B` night; Satoshi; the door mark; photography) and three images. A landing page is built in `frontend/` (`3900d49`: Next 16, Tailwind 4, Satoshi, door mark as inline SVG, privacy and terms pages).
+- **Missing:** wordmark and mark as SVG files, a favicon set (still the Next default), an OG and result-card template, and mockups for the app screens.
+- **Open decisions:**
+  1. The board and brand.md §9 disagree: the board has no Signal lime `#C6F432` and uses Satoshi, not Inter Tight / Inter. The landing page follows the board. Proposed: follow the board, give the max-loss number and primary button a grass accent, and update brand.md.
+  2. Move `frontend/` (standalone npm app) into the pnpm workspace so it can import `@desk/sdk`, keeping the folder name.
+  3. Design the app screens from the board and brand.md §8 copy without mockups.
+
+**Original gate:** the work doesn't start until `/brand-assets/` contains:
 - the wordmark (SVG, with the dot in Signal), the symbol mark and the favicon set;
 - the final color tokens (brand.md §9: Night Desk `#0B0D10`, Graphite, Slate, Paper, Ash, Signal `#C6F432`, Rise, Fall, Moment);
 - the font files or licenses (Inter Tight or Geist; JetBrains Mono or Geist Mono; Inter);
@@ -419,7 +431,7 @@ Each step ends with a **check** that must pass before the next step starts. Back
 
 Until the gate opens, keep frontend work to a typed API client generated from OpenAPI (in `packages/sdk`). No UI.
 
-- **F1.** `apps/web` scaffold:
+- **F1.** `frontend/` app scaffold (in the pnpm workspace):
   - Next.js, Tailwind, and shadcn tokens mapped to the brand colors (dark default; light mode per §9).
   - Every money number is set in the mono face with tabular figures.
 - **F2.** Wallet connect (wallet-standard: Phantom, Solflare, Backpack).
@@ -434,7 +446,7 @@ Until the gate opens, keep frontend work to a typed API client generated from Op
 - **F6.** **Result card and next moment:** win and loss copy from brand.md §8, a share image (`/trades/:id/card.png`), then a "Micron reports Tuesday" CTA.
 - **F7.** **Positions/history** and the error state ("That didn't go through. Nothing was charged.").
 - **F8.** Copy pass against the brand.md word list: no "bet", "option", "margin", "liquidation" or "insurance" in the UI, and no emojis.
-- **F9.** Wire everything to the devnet API and deploy (Vercel for web; Railway or Fly for the API and workers).
+- **F9.** Wire everything to the devnet API and deploy: Vercel Hobby for both the web app (`frontend/`) and the API + workers (`deploy/api`), per `docs/deploy-vercel.md`. If `/live` doesn't work on Vercel, poll `GET /trades/:id` and `GET /moments/:id` every 2 s.
   - Testing note: per the project owner's standing instruction, no automated frontend or e2e browser tests are run. The owner verifies the UI manually.
 
 ### Phase G: Devnet launch (days 23–25)
@@ -451,7 +463,9 @@ Until the gate opens, keep frontend work to a typed API client generated from Op
 | The pm-AMM is unaudited, has a single upgrade key and is the same program on mainnet | Size caps, an upgrade-authority watcher (alert if it changes), and a public disclosure |
 | Manual resolution erodes trust | The rule is published before trading, the evidence JSON includes the Phoenix timestamp and mainnet slot of the reference price, and there is a public resolver log |
 | The pm-AMM market lacks liquidity, so the premium buys too few tokens | Seed from treasury, cap premium by pool depth, and show the YES amount in "details" |
-| A relayed price is missing or stale (relayer down, Phoenix API down) | The program refuses prices older than 60 s, so trading pauses on its own. Hide symbols without a live Phoenix price. Alert on relayer lag. The override is never used in prod. |
+| A relayed price is missing or stale (Phoenix API down, pinger stopped) | The program refuses prices older than 60 s, so trading pauses on its own. Opens carry their own price post, so they never depend on a relay loop. Hide symbols without a live Phoenix price. Alert on stale prices during a window. The override is never used in prod. |
+| The external pinger stops (serverless) | Two independent pingers (cron-job.org every minute, GitHub Actions every 5 min); every `/cron/*` run is idempotent and locked; `/status` shows settlement down after 60 s without a heartbeat. |
+| Keys live in Vercel env vars | Only the oracle, keeper, resolver and admin keys; move the router upgrade authority off `KEY_ADMIN` to an offline key before real users. |
 | The relayer key is trusted (no Pyth signatures) | Separate `oracle` key that can only post prices; publish times must increase; evidence (Phoenix timestamp, mainnet slot) is on-chain and checkable against Phoenix. Move to Pyth (R5) when a key is funded. |
 | Nasdaq's unofficial endpoint changes or blocks us | Cache aggressively and run a schema check with an alert. SEC EDGAR and the company's own investor-relations dates are the fallback. Open trading only on confirmed dates. An admin can override a date, with the change logged. |
 | Tx size | ALT per moment, plus the 2-transaction fallback with unwind |
