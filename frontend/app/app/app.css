@@ -760,3 +760,9 @@ body:has(.app) { --gutter: 0px; }
 .ev-dl dd small { color: var(--ash); font-size: 12px; }
 .ev-you { display: flex; justify-content: space-between; padding: 12px 14px; border-radius: 12px; background: var(--paper-2); margin-bottom: 12px; }
 .ev-cur { background: var(--paper-2); }
+
+/* Trade tab rows: holding badge + Buy link (PRD-stocks §6) */
+.tt-list > li { position: relative; }
+.tt-hold { grid-column: 1 / -1; font-size: 12px; color: var(--ash); }
+.tt-buy { position: absolute; right: 10px; bottom: 8px; font-size: 12px; font-weight: 600; color: var(--brand, inherit); text-decoration: none; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); }
+.tt-buy:hover { border-color: var(--line-2); }

@@ -4845,6 +4845,16 @@
               "null"
             ]
           },
+          "seededOut": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "backtestApy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "fundingNowApr": {
             "type": [
               "number",
@@ -4885,6 +4895,8 @@
           "refundsPaidTotal",
           "net",
           "apySoFar",
+          "seededOut",
+          "backtestApy",
           "fundingNowApr",
           "createdAt",
           "you"

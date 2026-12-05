@@ -172,6 +172,10 @@ export const EarnVault = z
     net: signedBaseUnits,
     /** net / deposits, annualised over the vault's age; null while too young or empty. */
     apySoFar: z.number().nullable(),
+    /** S3: USDC this vault has in touch markets right now (at cost), backing open refunds. */
+    seededOut: baseUnits,
+    /** S5: 90-day backtest APY (funding + refunds − hedge fees), fraction; null when not run. */
+    backtestApy: z.number().nullable(),
     /** Phoenix's realized funding over the last 24 h, annualised (what a short earns). */
     fundingNowApr: z.number().nullable(),
     createdAt: z.iso.datetime(),

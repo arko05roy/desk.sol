@@ -19,8 +19,7 @@ import {
   vaultValueOf,
   vaultHedgeDriftBps,
 } from "@desk/sdk";
-import { EarnBuildRequest, VAULT_DEFAULTS, type EarnBuildResponse, type EarnList, type EarnVault } from "@desk/shared";
-import { PhoenixClient } from "@desk/venues";
+import { EarnBuildRequest, S5_APY, VAULT_DEFAULTS, type EarnBuildResponse, type EarnList, type EarnVault } from "@desk/shared";
 import type { Deps } from "../deps.js";
 import { countryOf } from "./trades.js";
 import { userTx } from "./hours.js";
@@ -54,23 +53,6 @@ interface Live {
 }
 
 function reads(deps: Deps) {
-  const phx = new PhoenixClient();
-  // Funding now = Phoenix's realized hourly funding over the last 24 h, annualised.
-  const funding = cached(600_000, async () => {
-    const syms = (await phx.latestStats()).map((s) => s.symbol);
-    const to = Date.now();
-    const out = new Map<string, number | null>();
-    for (let i = 0; i < syms.length; i += 10) {
-      await Promise.all(
-        syms.slice(i, i + 10).map(async (sym) => {
-          const r = await fetch(`https://perp-api.phoenix.trade/v1/funding/${sym}/rates?startTime=${to - 86_400_000}&endTime=${to}&limit=100`).catch(() => null);
-          const rates = r?.ok ? (((await r.json()) as { rates?: { fundingRatePercentage: string }[] }).rates ?? []) : [];
-          out.set(sym, rates.length ? (rates.reduce((a, x) => a + Number(x.fundingRatePercentage) / 100, 0) / rates.length) * 8_760 : null);
-        }),
-      );
-    }
-    return out;
-  });
   const config = cached(30_000, async () => (await vault.fetchConfig(deps.chain.rpc, (await vault.findConfigPda({ programAddress }))[0])).data);
   const vaults = cached(5_000, async (): Promise<Map<string, Live>> => {
     const accs = await deps.chain.rpc
@@ -101,6 +83,31 @@ function reads(deps: Deps) {
     return new Map(
       rows.map((r) => [r.symbol, { v: r, tokens: bal.get(r.tokens) ?? 0n, buffer: bal.get(r.buffer) ?? 0n, short: r.hasShort ? (byPos.get(r.shortPosition) ?? null) : null }]),
     );
+  });
+  // Funding now = Phoenix's realized hourly funding over the last 24 h, annualised.
+  const funding = cached(600_000, async () => {
+    const syms = [...(await vaults()).keys()];
+    const to = Date.now();
+    const out = new Map<string, number | null>();
+    for (let i = 0; i < syms.length; i += 4) {
+      await Promise.all(
+        syms.slice(i, i + 4).map(async (sym) => {
+          try {
+            const url = `https://perp-api.phoenix.trade/v1/funding/${sym}/rates?startTime=${to - 86_400_000}&endTime=${to}&limit=100`;
+            let r = await fetch(url);
+            for (let t = 1; t <= 3 && r.status === 429; t++) {
+              await new Promise((ok) => setTimeout(ok, 700 * t));
+              r = await fetch(url);
+            }
+            const rates = r.ok ? (((await r.json()) as { rates?: { fundingRatePercentage: string }[] }).rates ?? []) : [];
+            out.set(sym, rates.length ? (rates.reduce((a, x) => a + Number(x.fundingRatePercentage) / 100, 0) / rates.length) * 8_760 : null);
+          } catch (e) {
+            console.warn("funding history", sym, (e as Error).message);
+          }
+        }),
+      );
+    }
+    return out;
   });
   return { vaults, funding, config };
 }
@@ -155,6 +162,8 @@ async function view(deps: Deps, l: Live, fundingApr: number | null, user: string
     net: net.toString(),
     apySoFar: apy,
     fundingNowApr: fundingApr,
+    seededOut: l.v.seededOut.toString(),
+    backtestApy: S5_APY[l.v.symbol] ?? null,
     createdAt: new Date(Number(l.v.createdAt) * 1000).toISOString(),
     you,
   };
@@ -166,7 +175,7 @@ export async function earnRoutes(app: FastifyInstance, deps: Deps) {
   app.get("/earn", async (req) => {
     const user = (req.query as { user?: string }).user ?? null;
     await deps.prices.ensureFresh().catch(() => {});
-    const [vs, apr] = await Promise.all([r.vaults(), r.funding().catch(() => new Map<string, number | null>())]);
+    const [vs, apr] = await Promise.all([r.vaults(), r.funding().catch((e) => (console.warn("funding now", (e as Error).message), new Map<string, number | null>()))]);
     const out = await Promise.all([...vs.values()].map((l) => view(deps, l, apr.get(l.v.symbol) ?? null, user)));
     out.sort((a, b) => Number(BigInt(b.tokensUsd) - BigInt(a.tokensUsd)) || a.symbol.localeCompare(b.symbol));
     const sum = (f: (v: EarnVault) => string) => out.reduce((s, v) => s + BigInt(f(v)), 0n).toString();

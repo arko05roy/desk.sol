@@ -17,8 +17,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, errorText, explorerTx } from "@/lib/api";
 import { failText } from "@/lib/fail";
-import { pct, price, signedUsd, toUsd, usd, usdBase, usdShort } from "@/lib/format";
-import { useNow, usePerpMarkets, usePerpTrades, usePositions, useStocks } from "@/lib/hooks";
+import { fmtTokens, pct, price, signedUsd, toUsd, usd, usdBase, usdShort } from "@/lib/format";
+import {
+  useEarn,
+  useNow,
+  usePerpMarkets,
+  usePerpTrades,
+  usePositions,
+  useStocks,
+} from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
 import { brandColor, Ticker } from "./moment-ui";
@@ -36,8 +43,17 @@ type Held = { key: string; q: AnyQuote };
 type Step = "window" | "prepare" | "build" | "sign" | "send" | "record";
 
 const PLAIN = { min: 1, max: 1_000, presets: [10, 25, 50, 100] as const, initial: 25 };
-const REFUND = { min: 10, max: HOUR_DEFAULTS.maxHourAmountUsd, presets: HOUR_DEFAULTS.refundedAmountPresetsUsd, initial: 50 };
-const CLASS_LABEL: Record<PerpMarket["assetClass"], string> = { equities: "Stocks", commodities: "Commodities", fx: "FX" };
+const REFUND = {
+  min: 10,
+  max: HOUR_DEFAULTS.maxHourAmountUsd,
+  presets: HOUR_DEFAULTS.refundedAmountPresetsUsd,
+  initial: 50,
+};
+const CLASS_LABEL: Record<PerpMarket["assetClass"], string> = {
+  equities: "Stocks",
+  commodities: "Commodities",
+  fx: "FX",
+};
 
 const isPlain = (q: AnyQuote): q is PerpQuote => "openFee" in q;
 const isRefunded = (q: AnyQuote): q is RefundedQuote => "refund" in q;
@@ -56,7 +72,10 @@ export function TradeTab() {
       <div className="ptitle">
         <div>
           <h1>Trade</h1>
-          <p className="dim">Go Up or Down on any listed stock, commodity or currency. Turn on the refund and liquidation pays you back.</p>
+          <p className="dim">
+            Go Up or Down on any listed stock, commodity or currency. Turn on the refund and
+            liquidation pays you back.
+          </p>
         </div>
       </div>
       {error && !data && (
@@ -74,7 +93,11 @@ export function TradeTab() {
             <MarketList markets={markets} loading={loading} symbol={symbol} onPick={setSymbol} />
             <Positions markets={markets} />
           </div>
-          {m ? <Ticket key={m.symbol} m={m} /> : <span className="sk" style={{ height: 520, borderRadius: 16 }} />}
+          {m ? (
+            <Ticket key={m.symbol} m={m} />
+          ) : (
+            <span className="sk" style={{ height: 520, borderRadius: 16 }} />
+          )}
         </div>
       )}
     </div>
@@ -83,19 +106,58 @@ export function TradeTab() {
 
 // ─── market list ─────────────────────────────────────────────────────────────────────────
 
-function MarketList({ markets, loading, symbol, onPick }: { markets: PerpMarket[]; loading: boolean; symbol: string; onPick: (s: string) => void }) {
+function MarketList({
+  markets,
+  loading,
+  symbol,
+  onPick,
+}: {
+  markets: PerpMarket[];
+  loading: boolean;
+  symbol: string;
+  onPick: (s: string) => void;
+}) {
+  const w = useWallet();
+  const stocks = useStocks(w.address);
+  const earn = useEarn(w.address);
+  // PRD-stocks §6: every row shows what you hold of its test token, and a Buy link.
+  const held = useMemo(
+    () => new Map((stocks.data?.stocks ?? []).map((x) => [x.symbol, BigInt(x.held ?? "0")])),
+    [stocks.data],
+  );
+  const earning = useMemo(
+    () => new Set((earn.data?.vaults ?? []).filter((v) => v.you).map((v) => v.symbol)),
+    [earn.data],
+  );
   const [q, setQ] = useState("");
   const [cls, setCls] = useState<PerpMarket["assetClass"] | "all">("all");
   const shown = markets.filter(
-    (m) => (cls === "all" || m.assetClass === cls) && (!q || m.symbol.includes(q.toUpperCase()) || assetName(m.symbol).toLowerCase().includes(q.toLowerCase())),
+    (m) =>
+      (cls === "all" || m.assetClass === cls) &&
+      (!q ||
+        m.symbol.includes(q.toUpperCase()) ||
+        assetName(m.symbol).toLowerCase().includes(q.toLowerCase())),
   );
   return (
     <section className="tt-markets" aria-label="Markets">
       <div className="tt-filter">
-        <input className="tt-search" type="search" placeholder="Search 59 markets" aria-label="Search markets" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input
+          className="tt-search"
+          type="search"
+          placeholder="Search 59 markets"
+          aria-label="Search markets"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
         <div className="htabs" role="tablist" aria-label="Asset class">
           {(["all", "equities", "commodities", "fx"] as const).map((c) => (
-            <button key={c} type="button" role="tab" aria-selected={cls === c} onClick={() => setCls(c)}>
+            <button
+              key={c}
+              type="button"
+              role="tab"
+              aria-selected={cls === c}
+              onClick={() => setCls(c)}
+            >
               {c === "all" ? "All" : CLASS_LABEL[c]}
             </button>
           ))}
@@ -126,7 +188,24 @@ function MarketList({ markets, loading, symbol, onPick }: { markets: PerpMarket[
               <span className="num tt-px">{m.price !== null ? price(m.price) : "n/a"}</span>
               <span className="num tt-lev">up to {m.maxLeverage}×</span>
               {!m.fresh && <span className="pill pill-wait">Paused</span>}
+              {((held.get(m.symbol) ?? BigInt(0)) > BigInt(0) || earning.has(m.symbol)) && (
+                <span className="tt-hold num">
+                  {(held.get(m.symbol) ?? BigInt(0)) > BigInt(0)
+                    ? `You hold ${fmtTokens(held.get(m.symbol))} ${m.symbol}x`
+                    : ""}
+                  {earning.has(m.symbol)
+                    ? `${(held.get(m.symbol) ?? BigInt(0)) > BigInt(0) ? " · " : ""}Earning`
+                    : ""}
+                </span>
+              )}
             </button>
+            <Link
+              className="tt-buy"
+              href={`/app/stocks?s=${m.symbol}`}
+              aria-label={`Buy ${m.symbol}x`}
+            >
+              Buy
+            </Link>
           </li>
         ))}
         {!loading && shown.length === 0 && <li className="tt-none">No market matches “{q}”.</li>}
@@ -147,7 +226,10 @@ function Ticket({ m }: { m: PerpMarket }) {
   const [payWith, setPayWith] = useState<string | null>(null);
   const stocks = useStocks(w.address);
   const payable = useMemo(
-    () => (stocks.data?.stocks ?? []).filter((x) => x.symbol !== m.symbol && BigInt(x.held ?? "0") > BigInt(0)),
+    () =>
+      (stocks.data?.stocks ?? []).filter(
+        (x) => x.symbol !== m.symbol && BigInt(x.held ?? "0") > BigInt(0),
+      ),
     [stocks.data, m.symbol],
   );
   const lim = refundOn ? REFUND : PLAIN;
@@ -162,7 +244,9 @@ function Ticket({ m }: { m: PerpMarket }) {
   const [step, setStep] = useState<Step>("build");
   const [fail, setFail] = useState<string | null>(null);
   const [doneTx, setDoneTx] = useState<string | null>(null);
-  const [attest, setAttest] = useState(() => typeof window !== "undefined" && localStorage.getItem(ATTEST) === "1");
+  const [attest, setAttest] = useState(
+    () => typeof window !== "undefined" && localStorage.getItem(ATTEST) === "1",
+  );
   const seq = useRef(0);
 
   const amount = preset ?? Number(custom);
@@ -252,10 +336,18 @@ function Ticket({ m }: { m: PerpMarket }) {
         setStep("build");
         if (!cur || new Date(cur.expiresAt).getTime() - Date.now() < 4000) {
           const fresh = await api.refundedQuote({ hourId: wd.hourId, side, amountUsd: amount });
-          if (!isRefunded(fresh) || !fresh.tradable) throw new DeskApiError(409, localReason(fresh.reason) ?? "Not open for trading right now.");
+          if (!isRefunded(fresh) || !fresh.tradable)
+            throw new DeskApiError(
+              409,
+              localReason(fresh.reason) ?? "Not open for trading right now.",
+            );
           cur = fresh;
         }
-        const built = await api.buildRefunded({ quoteId: cur.id, user: w.address, ...(payWith ? { payWith } : {}) });
+        const built = await api.buildRefunded({
+          quoteId: cur.id,
+          user: w.address,
+          ...(payWith ? { payWith } : {}),
+        });
         if (built.preTx) {
           // The token sale didn't fit in the trade's transaction: it goes first.
           setStep("sign");
@@ -271,7 +363,13 @@ function Ticket({ m }: { m: PerpMarket }) {
         return;
       }
       setStep("build");
-      const built = await api.buildPerp({ symbol: m.symbol, side, marginUsd: amount, leverage: lev, user: w.address });
+      const built = await api.buildPerp({
+        symbol: m.symbol,
+        side,
+        marginUsd: amount,
+        leverage: lev,
+        user: w.address,
+      });
       setStep("sign");
       const signed = await w.signTransaction(fromBase64(built.tx));
       setStep("send");
@@ -293,10 +391,16 @@ function Ticket({ m }: { m: PerpMarket }) {
 
   if (phase === "done") {
     return (
-      <Glass symbol={m.symbol} px={m.price} title="You're in" sub={`${m.symbol} · ${sideWord} · ${lev}×`}>
+      <Glass
+        symbol={m.symbol}
+        px={m.price}
+        title="You're in"
+        sub={`${m.symbol} · ${sideWord} · ${lev}×`}
+      >
         <p className="confirm-copy">
-          {name} {sideWord.toLowerCase()} at <span className="num">{lev}×</span> with <span className="num">{usd(amount)}</span>. It&apos;s under Open positions on this
-          page, with a Close button.
+          {name} {sideWord.toLowerCase()} at <span className="num">{lev}×</span> with{" "}
+          <span className="num">{usd(amount)}</span>. It&apos;s under Open positions on this page,
+          with a Close button.
         </p>
         {doneTx && (
           <p className="fine2">
@@ -305,7 +409,11 @@ function Ticket({ m }: { m: PerpMarket }) {
             </a>
           </p>
         )}
-        <button type="button" className="abtn abtn-line abtn-lg abtn-block" onClick={() => (setPhase("pick"), setHeld(null), setDoneTx(null))}>
+        <button
+          type="button"
+          className="abtn abtn-line abtn-lg abtn-block"
+          onClick={() => (setPhase("pick"), setHeld(null), setDoneTx(null))}
+        >
           New trade
         </button>
       </Glass>
@@ -314,7 +422,12 @@ function Ticket({ m }: { m: PerpMarket }) {
 
   if (phase !== "pick" && side) {
     const steps: { id: Step; label: string }[] = [
-      ...(refundOn ? [{ id: "window" as const, label: "Opening this window's refund" }, { id: "prepare" as const, label: "Pricing your refund" }] : []),
+      ...(refundOn
+        ? [
+            { id: "window" as const, label: "Opening this window's refund" },
+            { id: "prepare" as const, label: "Pricing your refund" },
+          ]
+        : []),
       { id: "build", label: "Preparing your trade" },
       { id: "sign", label: "Approve in your wallet" },
       { id: "send", label: "Sending to Solana" },
@@ -324,19 +437,28 @@ function Ticket({ m }: { m: PerpMarket }) {
       <>Getting a fresh price…</>
     ) : isRefunded(q) ? (
       <>
-        {name} {sideWord.toLowerCase()} at <span className="num">{q.leverage.toFixed(1)}×</span>, <span className="num">{usd(amount)}</span>. If you&apos;re liquidated,{" "}
-        <span className="num sig">{usdBase(q.refund)}</span> comes back. Refund cost: <span className="num">{usdBase(q.refundCost)}</span>.
+        {name} {sideWord.toLowerCase()} at <span className="num">{q.leverage.toFixed(1)}×</span>,{" "}
+        <span className="num">{usd(amount)}</span>. If you&apos;re liquidated,{" "}
+        <span className="num sig">{usdBase(q.refund)}</span> comes back. Refund cost:{" "}
+        <span className="num">{usdBase(q.refundCost)}</span>.
       </>
     ) : isPlain(q) ? (
       <>
-        {name} {sideWord.toLowerCase()} at <span className="num">{q.leverage}×</span>: <span className="num">{usdBase(q.margin)}</span> margin, position size{" "}
-        <span className="num">{usdBase(q.notional)}</span>. Liquidated at <span className="num">{price(q.liqPrice)}</span>, and then the margin is gone.
+        {name} {sideWord.toLowerCase()} at <span className="num">{q.leverage}×</span>:{" "}
+        <span className="num">{usdBase(q.margin)}</span> margin, position size{" "}
+        <span className="num">{usdBase(q.notional)}</span>. Liquidated at{" "}
+        <span className="num">{price(q.liqPrice)}</span>, and then the margin is gone.
       </>
     ) : (
       <>{localReason(q.reason)}</>
     );
     return (
-      <Glass symbol={m.symbol} px={m.price} title="Check and sign" sub={`${m.symbol} · ${sideWord} · ${usd(amount)}`}>
+      <Glass
+        symbol={m.symbol}
+        px={m.price}
+        title="Check and sign"
+        sub={`${m.symbol} · ${sideWord} · ${usd(amount)}`}
+      >
         <p className="confirm-copy">{copy}</p>
         {phase === "working" ? (
           <ol className="steps" aria-live="polite">
@@ -360,7 +482,9 @@ function Ticket({ m }: { m: PerpMarket }) {
                   localStorage.setItem(ATTEST, e.target.checked ? "1" : "0");
                 }}
               />
-              <span>I&apos;m not in the US, the UK or Canada, and I can trade from where I am.</span>
+              <span>
+                I&apos;m not in the US, the UK or Canada, and I can trade from where I am.
+              </span>
             </label>
             {fail && (
               <p className="note note-bad" role="alert">
@@ -368,10 +492,20 @@ function Ticket({ m }: { m: PerpMarket }) {
               </p>
             )}
             <div className="row-btns">
-              <button type="button" className="abtn abtn-signal abtn-lg take" disabled={!attest || !w.address || !tradable(q)} onClick={take}>
-                Sign · <span className="num">{q && !isRefusal(q) ? usdBase(q.debit) : usd(amount)}</span>
+              <button
+                type="button"
+                className="abtn abtn-signal abtn-lg take"
+                disabled={!attest || !w.address || !tradable(q)}
+                onClick={take}
+              >
+                Sign ·{" "}
+                <span className="num">{q && !isRefusal(q) ? usdBase(q.debit) : usd(amount)}</span>
               </button>
-              <button type="button" className="abtn abtn-line abtn-lg" onClick={() => (setPhase("pick"), setFail(null))}>
+              <button
+                type="button"
+                className="abtn abtn-line abtn-lg"
+                onClick={() => (setPhase("pick"), setFail(null))}
+              >
                 Back
               </button>
             </div>
@@ -389,32 +523,62 @@ function Ticket({ m }: { m: PerpMarket }) {
   let cta: { label: string; disabled: boolean; onClick?: () => void };
   if (!side) cta = { label: "Pick Up or Down", disabled: true };
   else if (!valid) cta = { label: "Set an amount", disabled: true };
-  else if (!w.address) cta = { label: "Connect a wallet to trade", disabled: false, onClick: () => w.setPickerOpen(true) };
+  else if (!w.address)
+    cta = {
+      label: "Connect a wallet to trade",
+      disabled: false,
+      onClick: () => w.setPickerOpen(true),
+    };
   else if (qErr) cta = { label: "No price right now", disabled: true };
   else if (!q) cta = { label: "Getting a price…", disabled: true };
   else if (!tradable(q)) cta = { label: "Not open for trading", disabled: true };
   else cta = { label: "", disabled: false, onClick: () => (setFail(null), setPhase("confirm")) };
-  const sk = (wd: number) => (valid && !qErr && !q ? <span className="sk" style={{ width: wd, height: 22 }} /> : "n/a");
+  const sk = (wd: number) =>
+    valid && !qErr && !q ? <span className="sk" style={{ width: wd, height: 22 }} /> : "n/a";
 
   return (
-    <Glass symbol={m.symbol} px={m.price} title={name} sub={`${m.symbol} · ${CLASS_LABEL[m.assetClass]} · up to ${m.maxLeverage}×`}>
+    <Glass
+      symbol={m.symbol}
+      px={m.price}
+      title={name}
+      sub={`${m.symbol} · ${CLASS_LABEL[m.assetClass]} · up to ${m.maxLeverage}×`}
+    >
       <div className="sides" role="group" aria-label="Side">
-        <button type="button" className="side side-up" aria-pressed={side === "UP"} onClick={() => setSide("UP")}>
+        <button
+          type="button"
+          className="side side-up"
+          aria-pressed={side === "UP"}
+          onClick={() => setSide("UP")}
+        >
           ↑ Up
           <small>You gain if {m.symbol} rises</small>
         </button>
-        <button type="button" className="side side-down" aria-pressed={side === "DOWN"} onClick={() => setSide("DOWN")}>
+        <button
+          type="button"
+          className="side side-down"
+          aria-pressed={side === "DOWN"}
+          onClick={() => setSide("DOWN")}
+        >
           ↓ Down
           <small>You gain if {m.symbol} falls</small>
         </button>
       </div>
 
       <label className="tt-switch">
-        <input type="checkbox" role="switch" checked={refundOn} onChange={(e) => toggleRefund(e.target.checked)} />
+        <input
+          type="checkbox"
+          role="switch"
+          checked={refundOn}
+          onChange={(e) => toggleRefund(e.target.checked)}
+        />
         <span className="tt-switch-ui" aria-hidden="true" />
         <span>
           <b>Refund if liquidated</b>
-          <small>{refundOn ? "Leverage is set so liquidation sits at the refund level." : "Off: a plain position. Liquidation loses the margin."}</small>
+          <small>
+            {refundOn
+              ? "Leverage is set so liquidation sits at the refund level."
+              : "Off: a plain position. Liquidation loses the margin."}
+          </small>
         </span>
       </label>
 
@@ -423,15 +587,30 @@ function Ticket({ m }: { m: PerpMarket }) {
           <span className="label" id="tt-amt">
             {refundOn ? "Amount" : "Margin"}
           </span>
-          <span className="fine2">{refundOn ? "What you put in. The refund comes on top if you're liquidated." : "What you put in. The most you can lose, plus the fee."}</span>
+          <span className="fine2">
+            {refundOn
+              ? "What you put in. The refund comes on top if you're liquidated."
+              : "What you put in. The most you can lose, plus the fee."}
+          </span>
         </div>
         <div className="presets" role="group" aria-labelledby="tt-amt">
           {lim.presets.map((p) => (
-            <button key={p} type="button" className="preset" aria-pressed={preset === p} onClick={() => (setPreset(p), setCustom(""))}>
+            <button
+              key={p}
+              type="button"
+              className="preset"
+              aria-pressed={preset === p}
+              onClick={() => (setPreset(p), setCustom(""))}
+            >
               ${p}
             </button>
           ))}
-          <button type="button" className="preset" aria-pressed={preset === null} onClick={() => setPreset(null)}>
+          <button
+            type="button"
+            className="preset"
+            aria-pressed={preset === null}
+            onClick={() => setPreset(null)}
+          >
             Other
           </button>
         </div>
@@ -486,47 +665,74 @@ function Ticket({ m }: { m: PerpMarket }) {
             <div className="qrow">
               <span className="k">
                 Refund if liquidated
-                <span>{q && isRefunded(q) ? `Refund cost ${usdBase(q.refundCost)}` : "Shown before you sign"}</span>
+                <span>
+                  {q && isRefunded(q)
+                    ? `Refund cost ${usdBase(q.refundCost)}`
+                    : "Shown before you sign"}
+                </span>
               </span>
-              <span className={`num v${side ? " sig" : " v-hint"}`}>{q && isRefunded(q) ? usdBase(q.refund) : !side ? "Pick a side" : sk(90)}</span>
+              <span className={`num v${side ? " sig" : " v-hint"}`}>
+                {q && isRefunded(q) ? usdBase(q.refund) : !side ? "Pick a side" : sk(90)}
+              </span>
             </div>
             <div className="qrow">
               <span className="k">Leverage, set by the desk</span>
-              <span className="num v">{q && isRefunded(q) ? `${q.leverage.toFixed(1)}×` : side ? sk(60) : "n/a"}</span>
+              <span className="num v">
+                {q && isRefunded(q) ? `${q.leverage.toFixed(1)}×` : side ? sk(60) : "n/a"}
+              </span>
             </div>
           </>
         ) : (
           <div className="qrow">
             <span className="k">
               Position size
-              <span>{q && isPlain(q) ? `Fee ${usdBase(q.openFee)} to open` : "Margin × leverage"}</span>
+              <span>
+                {q && isPlain(q) ? `Fee ${usdBase(q.openFee)} to open` : "Margin × leverage"}
+              </span>
             </span>
-            <span className="num v">{q && isPlain(q) ? usdBase(q.notional) : side ? sk(90) : "n/a"}</span>
+            <span className="num v">
+              {q && isPlain(q) ? usdBase(q.notional) : side ? sk(90) : "n/a"}
+            </span>
           </div>
         )}
         <div className="qrow">
           <span className="k">
             Liquidation price
-            {q && !isRefusal(q) && q.markPrice > 0 && <span className="num">{pct(((q.liqPrice - q.markPrice) / q.markPrice) * 100, 2)} from now</span>}
+            {q && !isRefusal(q) && q.markPrice > 0 && (
+              <span className="num">
+                {pct(((q.liqPrice - q.markPrice) / q.markPrice) * 100, 2)} from now
+              </span>
+            )}
           </span>
-          <span className="num v">{q && !isRefusal(q) ? price(q.liqPrice) : side ? sk(80) : "n/a"}</span>
+          <span className="num v">
+            {q && !isRefusal(q) ? price(q.liqPrice) : side ? sk(80) : "n/a"}
+          </span>
         </div>
         <div className="qrow">
           <span className="k">Paid at open</span>
-          <span className="num v">{q && !isRefusal(q) ? usdBase(q.debit) : usd(Number.isFinite(amount) ? amount : 0)}</span>
+          <span className="num v">
+            {q && !isRefusal(q) ? usdBase(q.debit) : usd(Number.isFinite(amount) ? amount : 0)}
+          </span>
         </div>
       </div>
 
       {qErr && <p className="note note-warn">{qErr}</p>}
       {q && isRefusal(q) && <p className="note note-info">{localReason(q.reason)}</p>}
-      {q && !isRefusal(q) && !q.tradable && <p className="note note-info">{localReason(q.reason)} The numbers above are a preview.</p>}
+      {q && !isRefusal(q) && !q.tradable && (
+        <p className="note note-info">{localReason(q.reason)} The numbers above are a preview.</p>
+      )}
       {refundOn && payable.length > 0 && (
         <label className="qrow tt-paywith">
           <span className="k">
             Pay with
             <span>Sells the tokens at the Phoenix price in the same step</span>
           </span>
-          <select className="num v" value={payWith ?? ""} onChange={(e) => setPayWith(e.target.value || null)} aria-label="Pay with">
+          <select
+            className="num v"
+            value={payWith ?? ""}
+            onChange={(e) => setPayWith(e.target.value || null)}
+            aria-label="Pay with"
+          >
             <option value="">USDC</option>
             {payable.map((x) => (
               <option key={x.symbol} value={x.symbol}>
@@ -538,21 +744,34 @@ function Ticket({ m }: { m: PerpMarket }) {
       )}
       {refundOn && win && (
         <p className="note note-info">
-          This refund window runs to {clock(win.endTs)}. The trade closes by {clock(win.closeBy)} if it&apos;s still open, and the refund pays if any posted {m.symbol} price
-          before then reaches the level{q && isRefunded(q) ? ` (${price(q.level)})` : ""}.
+          This refund window runs to {clock(win.endTs)}. The trade closes by {clock(win.closeBy)} if
+          it&apos;s still open, and the refund pays if any posted {m.symbol} price before then
+          reaches the level{q && isRefunded(q) ? ` (${price(q.level)})` : ""}.
         </p>
       )}
 
-      <button type="button" className="abtn abtn-signal abtn-lg abtn-block take" disabled={cta.disabled} onClick={cta.onClick}>
+      <button
+        type="button"
+        className="abtn abtn-signal abtn-lg abtn-block take"
+        disabled={cta.disabled}
+        onClick={cta.onClick}
+      >
         {cta.label || (
           <>
-            {sideWord} {q && isRefunded(q) ? `at ${q.leverage.toFixed(1)}×` : `at ${lev}×`} · <span className="num">{usdShort(Math.round(amount * 100) / 100)}</span>
+            {sideWord} {q && isRefunded(q) ? `at ${q.leverage.toFixed(1)}×` : `at ${lev}×`} ·{" "}
+            <span className="num">{usdShort(Math.round(amount * 100) / 100)}</span>
           </>
         )}
       </button>
       <div className="qmeta">
-        <span>{refundOn ? "Refunded trades close at the end of their window." : "Stays open until you close it or it's liquidated."}</span>
-        {q && isRefunded(q) && new Date(q.expiresAt).getTime() > now && <span className="num">{Math.ceil((new Date(q.expiresAt).getTime() - now) / 1000)}s</span>}
+        <span>
+          {refundOn
+            ? "Refunded trades close at the end of their window."
+            : "Stays open until you close it or it's liquidated."}
+        </span>
+        {q && isRefunded(q) && new Date(q.expiresAt).getTime() > now && (
+          <span className="num">{Math.ceil((new Date(q.expiresAt).getTime() - now) / 1000)}s</span>
+        )}
       </div>
     </Glass>
   );
@@ -569,15 +788,22 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
   if (!w.address) return null;
   const px = new Map(markets.map((m) => [m.symbol, m.price]));
   const livePerps = (perps.data ?? []).filter((t) => t.state === "LIVE" || t.state === "SIGNED");
-  const liveRefunded = (refunded.data ?? []).filter((p) => p.kind === "REFUNDED" && (p.state === "LIVE" || p.state === "SIGNED"));
-  const recent = (perps.data ?? []).filter((t) => t.state === "CLOSED" || t.state === "LIQUIDATED").slice(0, 5);
+  const liveRefunded = (refunded.data ?? []).filter(
+    (p) => p.kind === "REFUNDED" && (p.state === "LIVE" || p.state === "SIGNED"),
+  );
+  const recent = (perps.data ?? [])
+    .filter((t) => t.state === "CLOSED" || t.state === "LIQUIDATED")
+    .slice(0, 5);
 
   async function close(kind: "perp" | "refunded", id: string) {
     if (!w.address) return;
     setBusy(id);
     setFail(null);
     try {
-      const { tx } = kind === "perp" ? await api.closePerp(id, w.address) : await api.closePosition(id, w.address);
+      const { tx } =
+        kind === "perp"
+          ? await api.closePerp(id, w.address)
+          : await api.closePosition(id, w.address);
       const signed = await w.signTransaction(fromBase64(tx));
       const sig = await sendTransaction(signed);
       if (kind === "perp") await api.perpClosed(id, sig).catch(() => null);
@@ -593,13 +819,28 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
   return (
     <section className="tt-pos" aria-label="Open positions">
       <h2 className="tbl-h">Open positions</h2>
-      {livePerps.length === 0 && liveRefunded.length === 0 && <p className="dim">Nothing open. Pick a market and a side to start.</p>}
+      {livePerps.length === 0 && liveRefunded.length === 0 && (
+        <p className="dim">Nothing open. Pick a market and a side to start.</p>
+      )}
       <ul className="tt-pos-list">
         {livePerps.map((t) => (
-          <PerpRow key={t.id} t={t} mark={px.get(t.symbol) ?? t.markPrice} busy={busy === t.id} onClose={() => close("perp", t.id)} fail={fail?.id === t.id ? fail.text : null} />
+          <PerpRow
+            key={t.id}
+            t={t}
+            mark={px.get(t.symbol) ?? t.markPrice}
+            busy={busy === t.id}
+            onClose={() => close("perp", t.id)}
+            fail={fail?.id === t.id ? fail.text : null}
+          />
         ))}
         {liveRefunded.map((p) => (
-          <RefundedRow key={p.id} p={p} busy={busy === p.id} onClose={() => close("refunded", p.id)} fail={fail?.id === p.id ? fail.text : null} />
+          <RefundedRow
+            key={p.id}
+            p={p}
+            busy={busy === p.id}
+            onClose={() => close("refunded", p.id)}
+            fail={fail?.id === p.id ? fail.text : null}
+          />
         ))}
       </ul>
       {recent.length > 0 && (
@@ -614,7 +855,9 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
                   </b>
                   <span>{t.state === "LIQUIDATED" ? "Liquidated" : "Closed"}</span>
                 </span>
-                <span className={`num v ${t.pnl && Number(t.pnl) < 0 ? "down" : "up"}`}>{t.pnl ? signedUsd(toUsd(t.pnl)) : "n/a"}</span>
+                <span className={`num v ${t.pnl && Number(t.pnl) < 0 ? "down" : "up"}`}>
+                  {t.pnl ? signedUsd(toUsd(t.pnl)) : "n/a"}
+                </span>
               </li>
             ))}
           </ul>
@@ -627,7 +870,19 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
   );
 }
 
-function PerpRow({ t, mark, busy, onClose, fail }: { t: PerpTradeView; mark: number | null; busy: boolean; onClose: () => void; fail: string | null }) {
+function PerpRow({
+  t,
+  mark,
+  busy,
+  onClose,
+  fail,
+}: {
+  t: PerpTradeView;
+  mark: number | null;
+  busy: boolean;
+  onClose: () => void;
+  fail: string | null;
+}) {
   const pnl = t.pnl ? toUsd(t.pnl) : null;
   return (
     <li className="tt-pos-row">
@@ -637,14 +892,23 @@ function PerpRow({ t, mark, busy, onClose, fail }: { t: PerpTradeView; mark: num
           {t.symbol} {t.side === "UP" ? "Up" : "Down"} {t.leverage}×
         </b>
         <span className="num">
-          {usdBase(t.margin)} margin · entry {t.entryPrice !== null ? price(t.entryPrice) : "confirming"} · liq {t.liqPrice !== null ? price(t.liqPrice) : "n/a"}
+          {usdBase(t.margin)} margin · entry{" "}
+          {t.entryPrice !== null ? price(t.entryPrice) : "confirming"} · liq{" "}
+          {t.liqPrice !== null ? price(t.liqPrice) : "n/a"}
         </span>
       </span>
       <span className="tt-pos-v">
         <span className="label">Now {mark !== null ? price(mark) : ""}</span>
-        <span className={`num v ${pnl === null ? "" : pnl < 0 ? "down" : "up"}`}>{pnl !== null ? signedUsd(pnl) : "n/a"}</span>
+        <span className={`num v ${pnl === null ? "" : pnl < 0 ? "down" : "up"}`}>
+          {pnl !== null ? signedUsd(pnl) : "n/a"}
+        </span>
       </span>
-      <button type="button" className="abtn abtn-line" disabled={busy || t.state !== "LIVE"} onClick={onClose}>
+      <button
+        type="button"
+        className="abtn abtn-line"
+        disabled={busy || t.state !== "LIVE"}
+        onClick={onClose}
+      >
         {busy ? "Closing…" : "Close"}
       </button>
       {fail && (
@@ -656,26 +920,43 @@ function PerpRow({ t, mark, busy, onClose, fail }: { t: PerpTradeView; mark: num
   );
 }
 
-function RefundedRow({ p, busy, onClose, fail }: { p: PositionView; busy: boolean; onClose: () => void; fail: string | null }) {
+function RefundedRow({
+  p,
+  busy,
+  onClose,
+  fail,
+}: {
+  p: PositionView;
+  busy: boolean;
+  onClose: () => void;
+  fail: string | null;
+}) {
   return (
     <li className="tt-pos-row">
       <Ticker symbol={p.symbol} />
       <span className="mrow-name">
         <b>
           <Link href={`/app/p/${p.id}`}>
-            {p.symbol} {p.side === "UP" ? "Up" : "Down"} {p.leverage ? `${p.leverage.toFixed(1)}×` : ""}
+            {p.symbol} {p.side === "UP" ? "Up" : "Down"}{" "}
+            {p.leverage ? `${p.leverage.toFixed(1)}×` : ""}
           </Link>{" "}
           <span className="pill pill-live">Refund on</span>
         </b>
         <span className="num">
-          {usdBase(p.amount)} in · refund {usdBase(p.tokens)} if liquidated · liq {p.liqPrice !== null ? price(p.liqPrice) : "n/a"}
+          {usdBase(p.amount)} in · refund {usdBase(p.tokens)} if liquidated · liq{" "}
+          {p.liqPrice !== null ? price(p.liqPrice) : "n/a"}
         </span>
       </span>
       <span className="tt-pos-v">
         <span className="label">Level</span>
         <span className="num v">{p.level !== null ? price(p.level) : "n/a"}</span>
       </span>
-      <button type="button" className="abtn abtn-line" disabled={busy || p.state !== "LIVE"} onClick={onClose}>
+      <button
+        type="button"
+        className="abtn abtn-line"
+        disabled={busy || p.state !== "LIVE"}
+        onClick={onClose}
+      >
         {busy ? "Closing…" : "Close"}
       </button>
       {fail && (

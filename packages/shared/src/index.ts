@@ -7,3 +7,4 @@ export * from "./hours-api.js";
 export * from "./hours.js";
 export * from "./perps-api.js";
 export * from "./stocks-api.js";
+export * from "./s5-apy.js";
