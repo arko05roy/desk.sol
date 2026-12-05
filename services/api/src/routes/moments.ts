@@ -2,6 +2,7 @@ import { and, asc, eq, gte, lt, ne } from "@desk/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { moments, protectionMarkets, symbols } from "@desk/db";
+import type { MomentDetail, MomentList, MomentView } from "@desk/shared";
 import type { Deps } from "../deps.js";
 import { liveStatus, tradability } from "../tradability.js";
 
@@ -17,7 +18,7 @@ export function isoWeekStart(week: string): Date {
   return new Date(monday.getTime() + (Number(m[2]) - 1) * 7 * 86_400_000);
 }
 
-export function momentView(deps: Deps, m: MomentRow, pms: PmRow[], name: string) {
+export function momentView(deps: Deps, m: MomentRow, pms: PmRow[], name: string): MomentView {
   const now = deps.now();
   const price = deps.prices.get(m.ticker);
   const t = tradability(m, pms[0], !!price?.fresh, now);
@@ -77,7 +78,7 @@ export async function momentsRoutes(app: FastifyInstance, deps: Deps) {
       .where(and(...conds))
       .orderBy(asc(moments.eventTs));
     const pms = await deps.db.select().from(protectionMarkets);
-    return { moments: rows.map((r) => momentView(deps, r.m, pms.filter((p) => p.momentId === r.m.id), r.name)) };
+    return { moments: rows.map((r) => momentView(deps, r.m, pms.filter((p) => p.momentId === r.m.id), r.name)) } satisfies MomentList;
   });
 
   app.get<{ Params: { id: string } }>("/moments/:id", async (req, reply) => {
@@ -92,6 +93,6 @@ export async function momentsRoutes(app: FastifyInstance, deps: Deps) {
       ...momentView(deps, r.m, pms, r.name),
       expectedMoveEvidence: r.s.expectedMoveEvidence,
       sources: r.m.sources,
-    };
+    } satisfies MomentDetail;
   });
 }

@@ -19,6 +19,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm turbo run build typecheck test
+      # API contract (docs/openapi.json) must match the zod schemas.
+      - run: pnpm --filter @desk/api openapi:check
 
   migrations:
     runs-on: ubuntu-latest

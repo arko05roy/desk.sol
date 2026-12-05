@@ -45,3 +45,24 @@ describe("helpers", () => {
     expect(chainState(router.TradeState.Settled)).toBe("SETTLED");
   });
 });
+
+describe("contract (E6)", async () => {
+  const { TradeView } = await import("@desk/shared");
+  const { tradeView } = await import("./routes/trades.js");
+  const { buildOpenApi } = await import("./openapi.js");
+  it("tradeView output parses as TradeView", () => {
+    const row = {
+      id: "6f1c2a1e-6c1b-4f3e-9a51-0e3c8d1b2a44", userPubkey: "11111111111111111111111111111111", momentId: "AVGO-2026Q4-EARN",
+      side: "UP", nonce: 1n, maxLoss: 10_000_000n, margin: 7_000_000n, premium: 2_000_000n, notional: 70_000_000n, leverageBps: 100_000,
+      routerTradePda: null, perpPositionRef: null, yesTokens: null, debit: null, state: "SETTLED", openTx: null, closeTx: null, claimTx: null,
+      realizedPnl: -1_250_000n, createdAt: new Date(), settledAt: new Date(),
+    } as never;
+    expect(TradeView.parse(tradeView(row)).realizedPnl).toBe("-1250000");
+  });
+  it("every $ref in the spec resolves", () => {
+    const spec = buildOpenApi();
+    const refs = [...JSON.stringify(spec).matchAll(/"#\/components\/schemas\/([A-Za-z]+)"/g)].map((m) => m[1]!);
+    expect(refs.length).toBeGreaterThan(20);
+    for (const r of refs) expect(spec.components.schemas).toHaveProperty(r);
+  });
+});

@@ -17,6 +17,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@desk/shared": "workspace:*",
     "@solana-program/address-lookup-table": "^0.16.0",
     "@solana-program/compute-budget": "^0.20.0",
     "@solana-program/token": "^0.18.0",

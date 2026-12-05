@@ -16,7 +16,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "dev": "tsx watch src/main.ts",
-    "start": "node --import ./dist/instrument.js dist/main.js"
+    "start": "node --import ./dist/instrument.js dist/main.js",
+    "openapi": "tsx src/write-openapi.ts",
+    "openapi:check": "tsx src/write-openapi.ts --check"
   },
   "dependencies": {
     "@desk/db": "workspace:*",

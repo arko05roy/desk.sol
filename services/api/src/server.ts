@@ -3,6 +3,7 @@ import websocket from "@fastify/websocket";
 import * as Sentry from "@sentry/node";
 import Fastify from "fastify";
 import type { Deps } from "./deps.js";
+import { buildOpenApi } from "./openapi.js";
 import { liveRoutes } from "./routes/live.js";
 import { INVARIANT_KEY, publicRoutes } from "./routes/public.js";
 import { momentsRoutes } from "./routes/moments.js";
@@ -18,6 +19,8 @@ export async function buildServer(deps: Deps) {
     const [redis, priceAgeS] = [await deps.redis.ping().then(() => true, () => false), deps.prices.ageS()];
     return { ok: redis && priceAgeS < 30, redis, priceAgeS };
   });
+  const spec = buildOpenApi();
+  app.get("/openapi.json", async () => spec);
   // Latest invariant-checker report (PRD §5.4 ops). Written by the workers every tick.
   app.get("/invariants", async (_req, reply) => {
     const raw = await deps.redis.get(INVARIANT_KEY);

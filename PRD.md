@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–C done (C2 vault funding open), Phase D done · updated 2026-12-04 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
+> Status: Phases A–D done (C2 vault funding open), Phase E done except E4 hosting · updated 2026-12-05 · Target: full event-trade loop live on **Solana devnet**, backend first, frontend last (blocked on brand assets).
 
 ---
 
@@ -399,7 +399,10 @@ Each step ends with a **check** that must pass before the next step starts. Back
     - **The worst case is a spike that reverses.** The TSLA longs were liquidated at −12%, but the close was only −3%, so the protection (threshold 5%) didn't pay. They lost 99% of max loss: $6.93 of $7 and $10.92 of $11. That is still within the cap, and it's the case to explain clearly in the product.
     - **Flat outcomes cost** fees, the premium and some price drift: about 17–24% of max loss.
   - **Added for this:** a liquidator job in the workers. It mirrors the sim's margin check and calls the router's permissionless `liquidate_event_trade` during the window. Before this, an underwater position waited for window close.
-- **E6.** Write an API contract doc (OpenAPI, generated from the zod schemas) for the frontend.
+- **E6.** ✅ Write an API contract doc (OpenAPI, generated from the zod schemas) for the frontend.
+  - **Result (2026-12-05):** every response body is now a zod schema in `@desk/shared` (`api.ts`: MomentView/Detail, TradeView, LiveMessage, StatusReport, ResolutionList, ApiError, …). The route handlers are typed against them (`satisfies`), so a field change that isn't in the contract fails typecheck.
+  - `docs/openapi.json` (OpenAPI 3.1, via zod's `z.toJSONSchema`) is generated with `pnpm --filter @desk/api openapi`, served live at `GET /openapi.json`, and CI fails if the committed copy is stale (`openapi:check`).
+  - Typed client: `deskApi(baseUrl)` in `@desk/sdk` (moments, quote, buildTrade, submitted, trades, status, resolutions, `live` WS) throws `DeskApiError{status, message}` with the server's user-facing text. This is the Phase F pre-work the gate allows.
 
 ### Phase F: Frontend (days 17–23). ⛔ Blocked until brand assets are delivered
 **Gate:** the work doesn't start until `/brand-assets/` contains:

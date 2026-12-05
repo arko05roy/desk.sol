@@ -4,6 +4,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { desc, eq, isNotNull, moments, protectionMarkets } from "@desk/db";
+import type { ResolutionList, StatusReport } from "@desk/shared";
 import type { Deps } from "../deps.js";
 
 export const HEARTBEAT_KEY = "workers:heartbeat";
@@ -40,7 +41,7 @@ export async function publicRoutes(app: FastifyInstance, deps: Deps) {
     };
     const levels = Object.values(components).map((c) => c.status);
     const overall: Level = levels.includes("down") ? "down" : levels.includes("degraded") ? "degraded" : "operational";
-    return { status: overall, components, at: deps.now().toISOString() };
+    return { status: overall, components, at: deps.now().toISOString() } satisfies StatusReport;
   });
 
   app.get("/resolutions", async (req) => {
@@ -62,11 +63,11 @@ export async function publicRoutes(app: FastifyInstance, deps: Deps) {
           direction: p.direction,
           thresholdBps: p.thresholdBps,
           market: p.pmMarket,
-          resolution: p.resolution,
+          resolution: p.resolution!, // filtered by isNotNull
           tx: p.resolutionTx,
           evidence: p.evidence,
           endTs: p.endTs.toISOString(),
         })),
-    };
+    } satisfies ResolutionList;
   });
 }

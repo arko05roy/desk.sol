@@ -20,7 +20,7 @@ import {
 } from "@solana/kit";
 import { eventTrades, moments, protectionMarkets } from "@desk/db";
 import { router, buildOpenEventTrade, momentAccounts, momentLookupTableAddresses } from "@desk/sdk";
-import { BuildTradeRequest, PROTECTION_DEFAULTS, SubmittedRequest, type TradeState } from "@desk/shared";
+import { BuildTradeRequest, PROTECTION_DEFAULTS, SubmittedRequest, type TradeState, type TradeView } from "@desk/shared";
 import type { Deps } from "../deps.js";
 import { tradability } from "../tradability.js";
 import { quoteKey, type StoredQuote } from "./quote.js";
@@ -42,7 +42,7 @@ export function chainState(s: router.TradeState): TradeState {
 
 type TradeRow = typeof eventTrades.$inferSelect;
 
-export function tradeView(t: TradeRow) {
+export function tradeView(t: TradeRow): TradeView {
   return {
     id: t.id,
     user: t.userPubkey,

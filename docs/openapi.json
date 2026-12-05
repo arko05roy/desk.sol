@@ -1,0 +1,1577 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "desk-api",
+    "version": "0.1.0",
+    "description": "desk.sol event trades on Solana devnet. Money fields are decimal strings of mUSDC base units (6 dp). The server never signs for the user: /trades/build returns an unsigned v0 transaction. Every user-facing `error` / `reason` string is written to be shown as-is."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "local"
+    }
+  ],
+  "paths": {
+    "/moments": {
+      "get": {
+        "summary": "Calendar: upcoming moments (or one ISO week)",
+        "parameters": [
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-W\\d{2}$"
+            },
+            "description": "e.g. 2026-W50"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad week",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/moments/{id}": {
+      "get": {
+        "summary": "One moment with expected-move evidence and date sources",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Moment id, e.g. ORCL-2026Q4-EARN"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such moment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quote": {
+      "post": {
+        "summary": "Quote a max loss on one side. Expires in 15 s.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Quote. `tradable=false` / `indicative=true` means preview only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such moment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Max loss outside $5–$250, not enough history, or trading closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Prices are paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trades/build": {
+      "post": {
+        "summary": "Build the unsigned open transaction for a quote (one build per quote)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildTradeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sign `tx` with the wallet, send it, then POST /trades/{id}/submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildTradeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Quote not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not tradable right now (reason in `error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not enough USDC in the wallet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "451": {
+            "description": "Not available in the user's country",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trades/{id}/submitted": {
+      "post": {
+        "summary": "Report the signature of the sent open transaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "tradeId from /trades/build"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmittedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trades": {
+      "get": {
+        "summary": "A wallet's trades, newest first (max 100)",
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "user is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trades/{id}": {
+      "get": {
+        "summary": "One trade, reconciled with chain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trade id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/live": {
+      "get": {
+        "summary": "WebSocket. Query: symbols=AVGO,MU (max 20) & trade=<id>. Messages: LiveMessage.",
+        "description": "Upgrade to WebSocket. Prices every 2 s; the trade message is sent when the trade changes.",
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "trade",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching protocols. Each frame is a LiveMessage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMessage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Liveness",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invariants": {
+      "get": {
+        "summary": "Latest max-loss invariant report",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvariantReport"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No report yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/status": {
+      "get": {
+        "summary": "Public status page data",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/resolutions": {
+      "get": {
+        "summary": "Public resolver log with evidence",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolutionList"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "$id": "#/components/schemas/ApiError",
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "LivePrice": {
+        "$id": "#/components/schemas/LivePrice",
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "publishTs": {
+            "type": "number"
+          },
+          "fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "publishTs",
+          "fresh"
+        ],
+        "additionalProperties": false,
+        "description": "Relayed Phoenix mark. publishTs is unix seconds."
+      },
+      "ProtectionView": {
+        "$id": "#/components/schemas/ProtectionView",
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "GAP_UP",
+              "GAP_DOWN"
+            ]
+          },
+          "thresholdBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "market": {
+            "type": "string"
+          },
+          "endTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolutionTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "direction",
+          "thresholdBps",
+          "market",
+          "endTs",
+          "resolution",
+          "resolutionTx",
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "MomentView": {
+        "$id": "#/components/schemas/MomentView",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9.]{1,12}-\\d{4}Q[1-4]-EARN$"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "EARNINGS"
+            ]
+          },
+          "eventTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "eventDate": {
+            "type": "string"
+          },
+          "timing": {
+            "type": "string",
+            "enum": [
+              "BMO",
+              "AMC",
+              "UNKNOWN"
+            ]
+          },
+          "dateConfirmed": {
+            "type": "boolean"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "headline": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "method",
+                  "source",
+                  "headline"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windowOpenTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "windowCloseTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "expectedMoveBps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ruleText": {
+            "type": "string"
+          },
+          "priceSource": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "OPEN",
+              "LIVE",
+              "CLOSED",
+              "RESOLVED",
+              "CANCELLED"
+            ]
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protection": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtectionView"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "ticker",
+          "name",
+          "kind",
+          "eventTs",
+          "eventDate",
+          "timing",
+          "dateConfirmed",
+          "confirmation",
+          "windowOpenTs",
+          "windowCloseTs",
+          "expectedMoveBps",
+          "ruleText",
+          "priceSource",
+          "status",
+          "tradable",
+          "reason",
+          "price",
+          "protection"
+        ],
+        "additionalProperties": false
+      },
+      "MomentDetail": {
+        "$id": "#/components/schemas/MomentDetail",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9.]{1,12}-\\d{4}Q[1-4]-EARN$"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "EARNINGS"
+            ]
+          },
+          "eventTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "eventDate": {
+            "type": "string"
+          },
+          "timing": {
+            "type": "string",
+            "enum": [
+              "BMO",
+              "AMC",
+              "UNKNOWN"
+            ]
+          },
+          "dateConfirmed": {
+            "type": "boolean"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "headline": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "method",
+                  "source",
+                  "headline"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windowOpenTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "windowCloseTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "expectedMoveBps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ruleText": {
+            "type": "string"
+          },
+          "priceSource": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "OPEN",
+              "LIVE",
+              "CLOSED",
+              "RESOLVED",
+              "CANCELLED"
+            ]
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protection": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtectionView"
+            }
+          },
+          "expectedMoveEvidence": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "ticker",
+          "name",
+          "kind",
+          "eventTs",
+          "eventDate",
+          "timing",
+          "dateConfirmed",
+          "confirmation",
+          "windowOpenTs",
+          "windowCloseTs",
+          "expectedMoveBps",
+          "ruleText",
+          "priceSource",
+          "status",
+          "tradable",
+          "reason",
+          "price",
+          "protection",
+          "expectedMoveEvidence",
+          "sources"
+        ],
+        "additionalProperties": false
+      },
+      "MomentList": {
+        "$id": "#/components/schemas/MomentList",
+        "type": "object",
+        "properties": {
+          "moments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MomentView"
+            }
+          }
+        },
+        "required": [
+          "moments"
+        ],
+        "additionalProperties": false
+      },
+      "TradeView": {
+        "$id": "#/components/schemas/TradeView",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "user": {
+            "type": "string"
+          },
+          "momentId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9.]{1,12}-\\d{4}Q[1-4]-EARN$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "maxLoss": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "margin": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "premium": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "notional": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "leverage": {
+            "type": "number"
+          },
+          "routerTradePda": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "perpPositionRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "yesTokens": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "debit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "QUOTED",
+              "SIGNED",
+              "OPEN",
+              "LIVE",
+              "CLOSING",
+              "SETTLED",
+              "FAILED_REFUNDED"
+            ]
+          },
+          "openTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closeTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "claimTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "realizedPnl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "settledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "user",
+          "momentId",
+          "side",
+          "maxLoss",
+          "margin",
+          "premium",
+          "notional",
+          "leverage",
+          "routerTradePda",
+          "perpPositionRef",
+          "yesTokens",
+          "debit",
+          "state",
+          "openTx",
+          "closeTx",
+          "claimTx",
+          "realizedPnl",
+          "createdAt",
+          "settledAt"
+        ],
+        "additionalProperties": false
+      },
+      "TradeList": {
+        "$id": "#/components/schemas/TradeList",
+        "type": "object",
+        "properties": {
+          "trades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TradeView"
+            }
+          }
+        },
+        "required": [
+          "trades"
+        ],
+        "additionalProperties": false
+      },
+      "LiveMessage": {
+        "$id": "#/components/schemas/LiveMessage",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "prices"
+              },
+              "prices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "price": {
+                      "type": "number"
+                    },
+                    "publishTs": {
+                      "type": "number"
+                    },
+                    "fresh": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "symbol",
+                    "price",
+                    "publishTs",
+                    "fresh"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "type",
+              "prices"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "trade"
+              },
+              "trade": {
+                "$ref": "#/components/schemas/TradeView"
+              }
+            },
+            "required": [
+              "type",
+              "trade"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "StatusReport": {
+        "$id": "#/components/schemas/StatusReport",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "operational",
+              "degraded",
+              "down"
+            ]
+          },
+          "components": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "operational",
+                    "degraded",
+                    "down"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "status",
+          "components",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "ResolutionList": {
+        "$id": "#/components/schemas/ResolutionList",
+        "type": "object",
+        "properties": {
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "momentId": {
+                  "type": "string",
+                  "pattern": "^[A-Z0-9.]{1,12}-\\d{4}Q[1-4]-EARN$"
+                },
+                "ticker": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "GAP_UP",
+                    "GAP_DOWN"
+                  ]
+                },
+                "thresholdBps": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "market": {
+                  "type": "string"
+                },
+                "resolution": {
+                  "type": "string",
+                  "enum": [
+                    "YES",
+                    "NO"
+                  ]
+                },
+                "tx": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "evidence": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "endTs": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "momentId",
+                "ticker",
+                "direction",
+                "thresholdBps",
+                "market",
+                "resolution",
+                "tx",
+                "evidence",
+                "endTs"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "resolutions"
+        ],
+        "additionalProperties": false
+      },
+      "Health": {
+        "$id": "#/components/schemas/Health",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "redis": {
+            "type": "boolean"
+          },
+          "priceAgeS": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "redis",
+          "priceAgeS"
+        ],
+        "additionalProperties": false
+      },
+      "InvariantReport": {
+        "$id": "#/components/schemas/InvariantReport",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "settled": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "number"
+          },
+          "breaches": {
+            "type": "array",
+            "items": {}
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "ok",
+          "settled",
+          "passed",
+          "breaches",
+          "checkedAt"
+        ],
+        "additionalProperties": {}
+      },
+      "QuoteRequest": {
+        "$id": "#/components/schemas/QuoteRequest",
+        "type": "object",
+        "properties": {
+          "momentId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9.]{1,12}-\\d{4}Q[1-4]-EARN$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "maxLossUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "momentId",
+          "side",
+          "maxLossUsd"
+        ],
+        "additionalProperties": false
+      },
+      "Quote": {
+        "$id": "#/components/schemas/Quote",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "momentId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9.]{1,12}-\\d{4}Q[1-4]-EARN$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "maxLoss": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "margin": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "premium": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "feesEst": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "leverage": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "notional": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "yesOut": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "upsideEst": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "liqPrice": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "markPrice": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "indicative": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "momentId",
+          "side",
+          "maxLoss",
+          "margin",
+          "premium",
+          "feesEst",
+          "leverage",
+          "notional",
+          "yesOut",
+          "upsideEst",
+          "liqPrice",
+          "markPrice",
+          "expiresAt",
+          "tradable",
+          "reason",
+          "indicative"
+        ],
+        "additionalProperties": false
+      },
+      "BuildTradeRequest": {
+        "$id": "#/components/schemas/BuildTradeRequest",
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "user": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+          }
+        },
+        "required": [
+          "quoteId",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "BuildTradeResponse": {
+        "$id": "#/components/schemas/BuildTradeResponse",
+        "type": "object",
+        "properties": {
+          "tradeId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "tx": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tradeId",
+          "tx"
+        ],
+        "additionalProperties": false
+      },
+      "SubmittedRequest": {
+        "$id": "#/components/schemas/SubmittedRequest",
+        "type": "object",
+        "properties": {
+          "signature": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "signature"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
