@@ -2,6 +2,7 @@ packages:
   - packages/*
   - services/*
   - scripts
+  - deploy/*
 
 # Plain-Node ESM fix: the published ESM build imports BN/Program by name from the CJS
 # @anchor-lang/core, which only works under bundlers/tsx. See docs/ops.md.

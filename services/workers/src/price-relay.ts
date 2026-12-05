@@ -18,15 +18,22 @@ const INTERVAL_MS = Number(process.env.PRICE_RELAY_INTERVAL_MS ?? 20_000);
 const MARKETS_PER_TX = 15;
 const MARKET_REFRESH_MS = 5 * 60_000;
 
-const conn = connect();
-const oracle = loadRole("oracle");
-const sim = simClient(conn, oracle);
-const phx = new PhoenixClient();
+// Lazy: the serverless tick imports this module; keys load on first use.
+let io: { conn: ReturnType<typeof connect>; oracle: ReturnType<typeof loadRole>; sim: ReturnType<typeof simClient>; phx: PhoenixClient } | null = null;
+function relayIo() {
+  if (!io) {
+    const conn = connect();
+    const oracle = loadRole("oracle");
+    io = { conn, oracle, sim: simClient(conn, oracle), phx: new PhoenixClient() };
+  }
+  return io;
+}
 
 let markets: { symbol: string; address: PublicKey; lastTs: number }[] = [];
 let marketsLoadedAt = 0;
 
 async function refreshMarkets() {
+  const { sim } = relayIo();
   const all = await sim.fetchMarkets();
   markets = all
     .filter((m) => m.active && m.priceSource === "relay")
@@ -35,6 +42,7 @@ async function refreshMarkets() {
 }
 
 export async function relayRound(): Promise<{ posted: number; txs: string[] }> {
+  const { conn, oracle, sim, phx } = relayIo();
   if (Date.now() - marketsLoadedAt > MARKET_REFRESH_MS) await refreshMarkets();
   if (!markets.length) return { posted: 0, txs: [] };
 
@@ -60,7 +68,7 @@ export async function relayRound(): Promise<{ posted: number; txs: string[] }> {
 
 async function main() {
   const once = process.argv.includes("--once");
-  log("price-relay", "start", { oracle: oracle.publicKey.toBase58(), intervalMs: INTERVAL_MS, maxAgeS: MAX_PRICE_AGE_S });
+  log("price-relay", "start", { oracle: relayIo().oracle.publicKey.toBase58(), intervalMs: INTERVAL_MS, maxAgeS: MAX_PRICE_AGE_S });
   for (;;) {
     const t0 = Date.now();
     try {

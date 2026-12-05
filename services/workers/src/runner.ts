@@ -51,11 +51,33 @@ export async function createCtx(): Promise<Ctx & { close: () => Promise<void>; r
   };
 }
 
+export interface TickOptions {
+  /**
+   * Serverless (no relay loop): post fresh prices on-chain before any job that needs them
+   * (snapshots, liquidator, keeper) once the last post is older than `refreshEveryS`.
+   */
+  refreshPrices?: () => Promise<unknown>;
+  refreshEveryS?: number;
+}
+
+/** Jobs that read or need a fresh on-chain price. */
+const PRICED = new Set(["snapshots", "liquidator", "keeper"]);
+
 /** One pass of every settlement job, in dependency order. A failing job doesn't stop the rest. */
-export async function tick(ctx: Ctx & { redis: Redis }): Promise<void> {
+export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}): Promise<void> {
   const t0 = Date.now();
   const failed: string[] = [];
+  let pricesAt = 0;
   const step = async (name: string, f: () => Promise<unknown>) => {
+    if (opts.refreshPrices && PRICED.has(name) && Date.now() - pricesAt > (opts.refreshEveryS ?? 30) * 1000) {
+      try {
+        await opts.refreshPrices();
+        pricesAt = Date.now();
+      } catch (e) {
+        failed.push("price-relay");
+        log("price-relay", "failed", { error: (e as Error).message.slice(0, 400) });
+      }
+    }
     try {
       await f();
     } catch (e) {

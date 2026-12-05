@@ -371,7 +371,13 @@ Each step ends with a **check** that must pass before the next step starts. Back
     - **The workers' heartbeat** is kept in Redis.
     - **Public endpoints:** `GET /status` and `GET /resolutions` (the resolver log with evidence).
   - **Found:** `@pm-amm/sdk`'s ESM build only loads under tsx or bundlers, not plain Node. It's patched with `pnpm patch` (`patches/`).
-  - **Left:** hosting, the secrets manager, a staging program deploy, and the Sentry, Telegram and uptime accounts.
+  - **Hosting decided 2026-12-05: Vercel Hobby (free), serverless, nothing always on.** Details and setup in `docs/deploy-vercel.md`.
+    - The API runs as a Vercel function (`deploy/api/server.ts`, Fastify zero-config). Postgres is Neon free, Redis is Upstash free.
+    - **No relay loop.** `/trades/build` puts the symbol's Phoenix price post (`post_prices`, co-signed by the oracle key) at the front of the open transaction; the user's wallet adds the only other signature. The API reads Phoenix on demand (4 s cache); a price counts as fresh only with 20 s left to sign.
+    - **Workers on request:** `/cron/tick` (one settlement pass; relays prices before snapshots, liquidator and keeper), `/cron/calendar`, `/cron/markets`. Bearer `CRON_SECRET`, Redis lock. cron-job.org pings the tick every minute; `.github/workflows/cron-ping.yml` is the backup tick and runs the hourly and daily jobs.
+    - **Cost of free:** settlement and liquidation land on the next minute ping, not within 15 s. The cap doesn't depend on either.
+    - **Check:** `scripts/e3-cycle.ts` now runs in this mode (no price pin, no relay process, ticks relay on demand) and passes on devnet: both opens carried the oracle-signed price post, both trades settled, invariant 26/26.
+  - **Left:** create the Vercel projects, Neon, Upstash, the cron-job.org job and the env vars (needs your accounts); a staging program deploy; Sentry/Telegram accounts; move the router upgrade authority off `KEY_ADMIN` before real users.
   - Original scope:
   - Environments: staging and prod, with separate program deployments, databases and keys.
   - CI/CD: GitHub Actions for build, program tests and migrations.

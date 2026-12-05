@@ -58,6 +58,7 @@ export async function momentsRoutes(app: FastifyInstance, deps: Deps) {
   app.get("/moments", async (req, reply) => {
     const q = z.object({ week: z.string().optional() }).safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "bad query" });
+    await deps.prices.ensureFresh();
     const today = deps.now().toISOString().slice(0, 10);
     const conds = [ne(moments.status, "CANCELLED")];
     if (q.data.week) {
@@ -88,6 +89,7 @@ export async function momentsRoutes(app: FastifyInstance, deps: Deps) {
       .innerJoin(symbols, eq(symbols.symbol, moments.ticker))
       .where(eq(moments.id, req.params.id));
     if (!r) return reply.code(404).send({ error: "no such moment" });
+    await deps.prices.ensureFresh();
     const pms = await deps.db.select().from(protectionMarkets).where(eq(protectionMarkets.momentId, r.m.id));
     return {
       ...momentView(deps, r.m, pms, r.name),

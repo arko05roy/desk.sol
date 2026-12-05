@@ -6,20 +6,24 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq } from "@desk/db";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
+  AccountRole,
   address,
   appendTransactionMessageInstructions,
   compileTransaction,
+  createSignerFromKeyPair,
+  type Instruction,
   compressTransactionMessageUsingAddressLookupTables,
   createNoopSigner,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   pipe,
   setTransactionMessageFeePayerSigner,
+  partiallySignTransactionMessageWithSigners,
   setTransactionMessageLifetimeUsingBlockhash,
   signature as toSignature,
 } from "@solana/kit";
 import { eventTrades, moments, protectionMarkets } from "@desk/db";
-import { router, buildOpenEventTrade, momentAccounts, momentLookupTableAddresses } from "@desk/sdk";
+import { router, sim, buildOpenEventTrade, momentAccounts, momentLookupTableAddresses } from "@desk/sdk";
 import { BuildTradeRequest, PROTECTION_DEFAULTS, SubmittedRequest, type TradeState, type TradeView } from "@desk/shared";
 import type { Deps } from "../deps.js";
 import { tradability } from "../tradability.js";
@@ -88,6 +92,26 @@ export async function reconcile(deps: Deps, t: TradeRow): Promise<TradeRow> {
   return row ?? t;
 }
 
+/**
+ * The relayed Phoenix price for this symbol, posted in the same transaction as the open and
+ * signed by the oracle key (serverless: no relay loop keeps it fresh). The program skips a
+ * post that isn't newer than what it has, so this can't make the open fail.
+ */
+async function pricePostIx(deps: Deps, symbol: string): Promise<Instruction | null> {
+  const p = deps.prices.get(symbol);
+  if (!p || p.override || !deps.config.oracle) return null;
+  const [config] = await sim.findConfigPda({ programAddress: deps.config.simProgram });
+  const ix = sim.getPostPricesInstruction(
+    {
+      oracleAuthority: await createSignerFromKeyPair(deps.config.oracle.keyPair),
+      config,
+      prices: [{ priceE8: p.priceE8, publishTs: BigInt(p.publishTs), sourceSlot: p.sourceSlot }],
+    },
+    { programAddress: deps.config.simProgram },
+  );
+  return { ...ix, accounts: [...ix.accounts, { address: address(p.market.address.toBase58()), role: AccountRole.WRITABLE }] };
+}
+
 export async function tradesRoutes(app: FastifyInstance, deps: Deps) {
   app.post("/trades/build", async (req, reply) => {
     const body = BuildTradeRequest.safeParse(req.body);
@@ -107,6 +131,7 @@ export async function tradesRoutes(app: FastifyInstance, deps: Deps) {
     const [m] = await deps.db.select().from(moments).where(eq(moments.id, sq.quote.momentId));
     const [pm] = await deps.db.select().from(protectionMarkets).where(eq(protectionMarkets.pmMarket, sq.pmMarket));
     if (!m || !pm) return reply.code(404).send({ error: "no such moment" });
+    await deps.prices.ensureFresh();
     const t = tradability(m, pm, !!deps.prices.get(m.ticker)?.fresh, now);
     if (!t.tradable) return reply.code(409).send({ error: t.reason });
 
@@ -138,17 +163,21 @@ export async function tradesRoutes(app: FastifyInstance, deps: Deps) {
       windowClose: BigInt(Math.floor(m.windowCloseTs.getTime() / 1000)),
     });
 
+    const pricePost = await pricePostIx(deps, sq.symbol);
     const { value: blockhash } = await deps.chain.rpc.getLatestBlockhash().send();
     const msg = pipe(
       createTransactionMessage({ version: 0 }),
       (x) => setTransactionMessageFeePayerSigner(user, x),
       (x) => setTransactionMessageLifetimeUsingBlockhash(blockhash, x),
-      (x) => appendTransactionMessageInstructions(built.instructions, x),
+      (x) => appendTransactionMessageInstructions(pricePost ? [pricePost, ...built.instructions] : built.instructions, x),
     );
     const compressed = pm.lookupTable
       ? compressTransactionMessageUsingAddressLookupTables(msg, { [address(pm.lookupTable)]: momentLookupTableAddresses(accounts) })
       : msg;
-    const tx = getBase64EncodedWireTransaction(compileTransaction(compressed));
+    // Only the oracle signs here (its price post). The user's slot stays empty for the wallet.
+    const tx = getBase64EncodedWireTransaction(
+      pricePost ? await partiallySignTransactionMessageWithSigners(compressed) : compileTransaction(compressed),
+    );
 
     await deps.db.insert(eventTrades).values({
       id: sq.quote.id,

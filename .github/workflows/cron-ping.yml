@@ -1,0 +1,35 @@
+# Serverless workers on Vercel Hobby (docs/deploy-vercel.md). cron-job.org pings /cron/tick
+# every minute; this is the backup for the tick (GitHub runs schedules late, every 5 min at
+# best) and the scheduler for the hourly and daily jobs. Every endpoint is idempotent and
+# locked, so double pings are harmless.
+# Repo secrets: DESK_API_URL (e.g. https://desk-api.vercel.app), CRON_SECRET.
+name: cron-ping
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # tick backup
+    - cron: "7 * * * *"     # calendar-sync, hourly
+    - cron: "17 4 * * *"    # market-sync, daily
+  workflow_dispatch:
+    inputs:
+      job: { description: "tick | calendar | markets", default: tick }
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    if: ${{ vars.CRON_PING_ENABLED == '1' }}
+    steps:
+      - name: pick job
+        id: job
+        run: |
+          case "${{ github.event.schedule }}" in
+            "7 * * * *") echo "job=calendar" >> "$GITHUB_OUTPUT" ;;
+            "17 4 * * *") echo "job=markets" >> "$GITHUB_OUTPUT" ;;
+            "") echo "job=${{ inputs.job }}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "job=tick" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: ping
+        run: |
+          curl -fsS --max-time 300 -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.DESK_API_URL }}/cron/${{ steps.job.outputs.job }}"

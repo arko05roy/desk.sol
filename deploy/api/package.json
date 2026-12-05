@@ -1,0 +1,11 @@
+{
+  "name": "@desk/vercel-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vercel entrypoint for desk-api + serverless workers (/cron/*). See docs/deploy-vercel.md.",
+  "dependencies": {
+    "@desk/api": "workspace:*",
+    "fastify": "^5.12.8"
+  }
+}

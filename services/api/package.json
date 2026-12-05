@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./instrument": {
+      "types": "./dist/instrument.d.ts",
+      "default": "./dist/instrument.js"
     }
   },
   "scripts": {
@@ -26,6 +30,7 @@
     "@desk/sdk": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/venues": "workspace:*",
+    "@desk/workers": "workspace:*",
     "@fastify/cors": "^11.4.3",
     "@fastify/websocket": "^11.3.8",
     "@sentry/node": "^11.23.0",

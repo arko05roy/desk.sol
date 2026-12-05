@@ -50,6 +50,15 @@ importers:
         specifier: ^4.0.0
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
 
+  deploy/api:
+    dependencies:
+      '@desk/api':
+        specifier: workspace:*
+        version: link:../../services/api
+      fastify:
+        specifier: ^5.12.8
+        version: 5.12.8
+
   packages/db:
     dependencies:
       dotenv:
@@ -170,6 +179,9 @@ importers:
       '@desk/venues':
         specifier: workspace:*
         version: link:../../packages/venues
+      '@desk/workers':
+        specifier: workspace:*
+        version: link:../workers
       '@fastify/cors':
         specifier: ^11.4.3
         version: 11.4.3

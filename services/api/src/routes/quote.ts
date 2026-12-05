@@ -41,6 +41,7 @@ export async function quoteRoutes(app: FastifyInstance, deps: Deps) {
       .where(eq(moments.id, momentId));
     if (!r) return reply.code(404).send({ error: "no such moment" });
     if (r.m.expectedMoveBps === null) return reply.code(422).send({ error: "Not enough history to price this one." });
+    await deps.prices.ensureFresh();
     const price = deps.prices.get(r.m.ticker);
     if (!price || price.priceE8 <= 0n) return reply.code(503).send({ error: "Prices are paused. Try again shortly." });
 

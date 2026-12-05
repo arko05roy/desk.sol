@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/node";
 import Fastify from "fastify";
 import type { Deps } from "./deps.js";
 import { buildOpenApi } from "./openapi.js";
+import { cronRoutes } from "./routes/cron.js";
 import { liveRoutes } from "./routes/live.js";
 import { INVARIANT_KEY, publicRoutes } from "./routes/public.js";
 import { momentsRoutes } from "./routes/moments.js";
@@ -16,6 +17,7 @@ export async function buildServer(deps: Deps) {
   await app.register(cors, { origin: (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",") });
   await app.register(websocket);
   app.get("/health", async () => {
+    await deps.prices.ensureFresh().catch(() => {});
     const [redis, priceAgeS] = [await deps.redis.ping().then(() => true, () => false), deps.prices.ageS()];
     return { ok: redis && priceAgeS < 30, redis, priceAgeS };
   });
@@ -34,6 +36,7 @@ export async function buildServer(deps: Deps) {
     await tradesRoutes(a, deps);
     await liveRoutes(a, deps);
     await publicRoutes(a, deps);
+    await cronRoutes(a, deps);
   });
   return app;
 }

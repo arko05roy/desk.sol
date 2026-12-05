@@ -25,6 +25,7 @@ export async function publicRoutes(app: FastifyInstance, deps: Deps) {
     const hb = hbRaw ? (JSON.parse(hbRaw) as { at: string; failedJobs: string[]; tickMs: number }) : null;
     const hbAge = hb ? (deps.now().getTime() - new Date(hb.at).getTime()) / 1000 : Infinity;
     const inv = invRaw ? (JSON.parse(invRaw) as { settled: number; passed: number; breaches: unknown[]; checkedAt: string }) : null;
+    await deps.prices.ensureFresh().catch(() => {});
     const priceAge = deps.prices.ageS();
 
     const components: Record<string, { status: Level; detail: string }> = {

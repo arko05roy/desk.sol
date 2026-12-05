@@ -1,15 +1,16 @@
 /**
  * Everything the routes touch, behind one object so tests can swap any of it.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { config as loadDotenv } from "dotenv";
 import { Redis } from "ioredis";
-import { address, createSolanaRpc, type Address } from "@solana/kit";
+import { address, createKeyPairFromBytes, createSolanaRpc, getAddressFromPublicKey, type Address } from "@solana/kit";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { createDb, type Db } from "@desk/db";
 import { router } from "@desk/sdk";
 import { MUSDC_MINT_DEVNET, PMAMM_PROGRAM_ID } from "@desk/shared";
-import { PmAmmVenue, SimClient } from "@desk/venues";
+import { PhoenixClient, PmAmmVenue, SimClient } from "@desk/venues";
 type MarketAccount = Awaited<ReturnType<PmAmmVenue["fetchMarket"]>>;
 import { PriceBook } from "./prices.js";
 
@@ -29,6 +30,8 @@ export interface Config {
   marketCreator: Address;
   /** ISO country codes refused at /trades/build (PRD §8). */
   blockedCountries: Set<string>;
+  /** Price-relay key. Co-signs the price post at the front of each open (it can only post prices). */
+  oracle: { keyPair: Awaited<ReturnType<typeof createKeyPairFromBytes>>; address: Address } | null;
 }
 
 /** Reads that hit the chain, with short caches where a poll would otherwise hammer the RPC. */
@@ -42,7 +45,7 @@ export interface Chain {
 export interface Deps {
   db: Db;
   redis: Pick<Redis, "get" | "set" | "del" | "ping">;
-  prices: Pick<PriceBook, "get" | "ageS">;
+  prices: Pick<PriceBook, "get" | "ageS" | "ensureFresh">;
   chain: Chain;
   config: Config;
   now: () => Date;
@@ -62,6 +65,15 @@ function cached<T>(ttlMs: number, load: (key: string) => Promise<T>) {
   };
 }
 
+/** KEY_ORACLE (JSON byte array) in hosted envs, KEYS_DIR/oracle.json locally. */
+async function loadOracle(): Promise<Config["oracle"]> {
+  const file = join(import.meta.dirname, "..", "..", "..", process.env.KEYS_DIR ?? "keys", "oracle.json");
+  const raw = process.env.KEY_ORACLE ?? (existsSync(file) ? readFileSync(file, "utf8") : null);
+  if (!raw) return null;
+  const keyPair = await createKeyPairFromBytes(Uint8Array.from(JSON.parse(raw) as number[]));
+  return { keyPair, address: await getAddressFromPublicKey(keyPair.publicKey) };
+}
+
 export async function createDeps(): Promise<Deps & { close: () => Promise<void> }> {
   const rpcUrl = process.env.RPC_URL ?? "https://api.devnet.solana.com";
   const conn = new Connection(rpcUrl, "confirmed");
@@ -71,8 +83,7 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
   const pm = new PmAmmVenue({ rpcUrl, programId: PMAMM_PROGRAM_ID, collateralMint: mint });
   const { db, close: closeDb } = createDb();
   const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: 2 });
-  const prices = new PriceBook(sim);
-  await prices.start();
+  const prices = new PriceBook(sim, new PhoenixClient());
 
   const routerProgram = address(required("DESK_ROUTER_PROGRAM_ID"));
   // Market creator, sim program and mint come from the router's own Config: the program
@@ -103,11 +114,11 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
       simProgram: routerConfig.simProgram,
       mint: routerConfig.mint,
       marketCreator: routerConfig.marketCreator,
+      oracle: await loadOracle(),
       blockedCountries: new Set((process.env.BLOCKED_COUNTRIES ?? "US,GB,CA").split(",").map((c) => c.trim().toUpperCase())),
     },
     now: () => new Date(),
     close: async () => {
-      prices.stop();
       redis.disconnect();
       await closeDb();
     },

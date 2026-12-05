@@ -22,7 +22,7 @@ import {
 import { readFileSync } from "node:fs";
 import { buildServer, createDeps } from "@desk/api";
 import { moments, protectionMarkets } from "@desk/db";
-import { createCtx, driveOracle, INVARIANT_KEY, tick } from "@desk/workers";
+import { createCtx, driveOracle, INVARIANT_KEY, relayRound, tick } from "@desk/workers";
 import { rpc } from "./lib/kit.js";
 
 const SYMBOL = process.env.E3_SYMBOL ?? "NVDA";
@@ -43,9 +43,11 @@ const call = async <T>(method: "GET" | "POST", url: string, body?: unknown): Pro
   return { status: r.statusCode, json: r.json() as T };
 };
 
-// 0. Price under our control for the run, at today's relayed level.
-const base = await driveOracle(SYMBOL, "gap", 0);
-console.log(`${SYMBOL} pinned at ${Number(base) / 1e8}`);
+// 0. Serverless mode (docs/deploy-vercel.md): no relay loop. Opens carry their own price
+// post (oracle co-signed), each tick relays before priced jobs. The price follows the live
+// Phoenix mark until the scripted gap at the event.
+await driveOracle(SYMBOL, "clear");
+const serverless = { refreshPrices: () => relayRound(), refreshEveryS: 30 };
 
 // 1. A short, confirmed test moment. Trading open → close−10 min, so close = open + 13 min.
 const t0 = Date.now();
@@ -67,7 +69,7 @@ await ctx.db
   });
 
 // 2. market-creator.
-await tick(ctx);
+await tick(ctx, serverless);
 const pms = await ctx.db.select().from(protectionMarkets).where(eq(protectionMarkets.momentId, MOMENT_ID));
 check("market-creator made GAP_UP and GAP_DOWN with lookup tables", pms.length === 2 && pms.every((p) => p.lookupTable), pms.map((p) => `${p.direction} ${p.pmMarket}`).join(", "));
 const [mrow] = await ctx.db.select().from(moments).where(eq(moments.id, MOMENT_ID));
@@ -75,7 +77,7 @@ check("rule text published with the threshold before trading opens", /5\.00%/.te
 
 // 3. Window opens: reference OPEN, then two trades through the API.
 while (Date.now() < open.getTime() + 5_000) await sleep(2_000);
-await tick(ctx);
+await tick(ctx, serverless);
 const lpBytes = Uint8Array.from(JSON.parse(readFileSync(new URL("../keys/lp.json", import.meta.url), "utf8")) as number[]);
 const lp = await createKeyPairFromBytes(lpBytes);
 const lpAddr = (await import("@solana/kit")).getAddressFromPublicKey;
@@ -90,8 +92,10 @@ for (const [side, maxLossUsd] of [["UP", 15], ["DOWN", 12]] as const) {
     check(`build ${side}`, false, `${b.status} ${b.json.error}`);
     continue;
   }
-  const tx = getTransactionDecoder().decode(getBase64Encoder().encode(b.json.tx)) as never;
-  const signed = await signTransaction([lp], tx);
+  const tx = getTransactionDecoder().decode(getBase64Encoder().encode(b.json.tx)) as { signatures: Record<string, Uint8Array | null> };
+  const presigned = Object.entries(tx.signatures).filter(([, v]) => v && v.some((x) => x !== 0)).map(([k]) => k);
+  check(`build ${side}: only the oracle pre-signed (price post), user slot empty`, presigned.length === 1 && presigned[0] !== user && tx.signatures[user] === null, presigned.join(","));
+  const signed = await signTransaction([lp], tx as never);
   const sig = getSignatureFromTransaction(signed);
   await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: "base64", preflightCommitment: "confirmed" }).send();
   for (let i = 0; i < 60; i++) {
@@ -112,7 +116,7 @@ await driveOracle(SYMBOL, "gap", 8);
 const deadline = Date.now() + 25 * MIN;
 let settled = false;
 while (Date.now() < deadline) {
-  await tick(ctx);
+  await tick(ctx, serverless);
   const views = await Promise.all(tradeIds.map((id) => call<{ state: string }>("GET", `/trades/${id}`)));
   const done = await ctx.db.select().from(protectionMarkets).where(eq(protectionMarkets.momentId, MOMENT_ID));
   console.log(`  ${new Date().toISOString().slice(11, 19)} trades ${views.map((v) => v.json.state).join(",")} markets ${done.map((p) => p.resolution ?? "-").join(",")}`);

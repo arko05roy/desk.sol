@@ -16,6 +16,7 @@ export async function liveRoutes(app: FastifyInstance, deps: Deps) {
     const symbols = (q.symbols ?? "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean).slice(0, 20);
     let lastTrade = "";
     const tick = async () => {
+      await deps.prices.ensureFresh();
       const prices = symbols.flatMap((s) => {
         const p = deps.prices.get(s);
         return p ? [{ symbol: s, price: Number(p.priceE8) / 1e8, publishTs: p.publishTs, fresh: p.fresh }] : [];
