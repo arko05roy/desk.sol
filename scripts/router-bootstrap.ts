@@ -1,6 +1,6 @@
 /**
- * Devnet bootstrap for desk_router (PRD D3). Idempotent: creates Config if missing,
- * otherwise brings it in line with the values below. Uses the Codama client from @desk/sdk.
+ * Devnet bootstrap for desk_router (PRD D3, v2 V2.2). Idempotent: creates Config and the
+ * v2 HourConfig if missing, otherwise brings them in line with the values below. Uses the Codama client from @desk/sdk.
  *
  *   pnpm tsx scripts/router-bootstrap.ts
  *
@@ -10,7 +10,7 @@
 import "dotenv/config";
 import { address } from "@solana/kit";
 import { router } from "@desk/sdk";
-import { CAPS, MUSDC_MINT_DEVNET, PMAMM_PROGRAM_ID, WINDOW_DEFAULTS } from "@desk/shared";
+import { CAPS, HOUR_DEFAULTS, MUSDC_MINT_DEVNET, PMAMM_PROGRAM_ID, WINDOW_DEFAULTS } from "@desk/shared";
 import { loadSigner } from "./lib/keys.js";
 import { rpc, send } from "./lib/kit.js";
 
@@ -63,5 +63,33 @@ console.log(`config ${configPda}`);
 console.log(`  admin ${c.data.admin}\n  keeper ${c.data.keeper}\n  marketCreator ${c.data.marketCreator}`);
 console.log(`  sim ${c.data.simProgram}\n  pm ${c.data.pmProgram}\n  mint ${c.data.mint}`);
 console.log(`  maxLossCap ${c.data.maxLossCap}  grace ${c.data.forceCloseGraceS}s  paused ${c.data.paused}`);
-console.log(ok ? "CHECK PASSED" : "CHECK FAILED");
-process.exit(ok ? 0 : 1);
+// ---- v2 HourConfig (set_hour_config is create-or-update).
+const wantHour: router.SetHourConfigInstructionDataArgs = {
+  hourlyCutoffS: HOUR_DEFAULTS.hourlyCutoffS,
+  refundCutoffS: HOUR_DEFAULTS.refundCutoffS,
+  refundCloseLeadS: HOUR_DEFAULTS.refundCloseLeadS,
+  maxHourAmount: BigInt(HOUR_DEFAULTS.maxHourAmountUsd) * 1_000_000n,
+};
+const [hourPda] = await router.findHourConfigPda({ programAddress });
+const curHour = await router.fetchMaybeHourConfig(rpc, hourPda);
+const hourSame =
+  curHour.exists &&
+  curHour.data.hourlyCutoffS === wantHour.hourlyCutoffS &&
+  curHour.data.refundCutoffS === wantHour.refundCutoffS &&
+  curHour.data.refundCloseLeadS === wantHour.refundCloseLeadS &&
+  curHour.data.maxHourAmount === wantHour.maxHourAmount;
+if (!hourSame) {
+  const ix = await router.getSetHourConfigInstructionAsync({ admin, ...wantHour }, { programAddress });
+  console.log(`set_hour_config ${await send([ix], admin)}`);
+}
+const h = (await router.fetchHourConfig(rpc, hourPda)).data;
+const hourOk =
+  h.hourlyCutoffS === wantHour.hourlyCutoffS &&
+  h.refundCutoffS === wantHour.refundCutoffS &&
+  h.refundCloseLeadS === wantHour.refundCloseLeadS &&
+  h.maxHourAmount === wantHour.maxHourAmount;
+console.log(`hour config ${hourPda}`);
+console.log(`  hourlyCutoff ${h.hourlyCutoffS}s  refundCutoff ${h.refundCutoffS}s  closeLead ${h.refundCloseLeadS}s  maxHourAmount ${h.maxHourAmount}`);
+
+console.log(ok && hourOk ? "CHECK PASSED" : "CHECK FAILED");
+process.exit(ok && hourOk ? 0 : 1);

@@ -49,23 +49,65 @@ export const DESK_ROUTER_ERROR__NOT_RESOLVED = 0x177e; // 6014
 export const DESK_ROUTER_ERROR__ACCOUNT_MISMATCH = 0x177f; // 6015
 /** Overflow: Math overflow */
 export const DESK_ROUTER_ERROR__OVERFLOW = 0x1780; // 6016
+/** NotMarketCreator: Only the market creator can do this */
+export const DESK_ROUTER_ERROR__NOT_MARKET_CREATOR = 0x1781; // 6017
+/** BadHour: Hour must last 5 to 60 minutes, be live, and end with its pm-AMM market */
+export const DESK_ROUTER_ERROR__BAD_HOUR = 0x1782; // 6018
+/** BadSimMarket: Sim market does not match the hour's symbol or is inactive */
+export const DESK_ROUTER_ERROR__BAD_SIM_MARKET = 0x1783; // 6019
+/** NoPrice: Sim market has no price */
+export const DESK_ROUTER_ERROR__NO_PRICE = 0x1784; // 6020
+/** TouchAlreadySet: This hour's touch market is already set */
+export const DESK_ROUTER_ERROR__TOUCH_ALREADY_SET = 0x1785; // 6021
+/** BadLevel: Touch level must sit beyond the hour's open price */
+export const DESK_ROUTER_ERROR__BAD_LEVEL = 0x1786; // 6022
+/** HourCutoff: This hour stopped taking new positions */
+export const DESK_ROUTER_ERROR__HOUR_CUTOFF = 0x1787; // 6023
+/** HourAmountCap: Amount must be > 0 and within the per-position cap */
+export const DESK_ROUTER_ERROR__HOUR_AMOUNT_CAP = 0x1788; // 6024
+/** DebitExceedsAmount: The position would debit more than its amount */
+export const DESK_ROUTER_ERROR__DEBIT_EXCEEDS_AMOUNT = 0x1789; // 6025
+/** AlreadyPaid: Position is already paid */
+export const DESK_ROUTER_ERROR__ALREADY_PAID = 0x178a; // 6026
+/** NotTouchMarket: Trade is not on this hour's touch market for its side */
+export const DESK_ROUTER_ERROR__NOT_TOUCH_MARKET = 0x178b; // 6027
+/** RefundWindow: Refunded trades must close before the hour's touch window ends */
+export const DESK_ROUTER_ERROR__REFUND_WINDOW = 0x178c; // 6028
+/** LiquidationInsideLevel: Liquidation price sits inside the refund level */
+export const DESK_ROUTER_ERROR__LIQUIDATION_INSIDE_LEVEL = 0x178d; // 6029
+/** NotJustOpened: Refunded trades are registered in the transaction that opens them */
+export const DESK_ROUTER_ERROR__NOT_JUST_OPENED = 0x178e; // 6030
 
 export type DeskRouterError =
   | typeof DESK_ROUTER_ERROR__ACCOUNT_MISMATCH
+  | typeof DESK_ROUTER_ERROR__ALREADY_PAID
+  | typeof DESK_ROUTER_ERROR__BAD_HOUR
+  | typeof DESK_ROUTER_ERROR__BAD_LEVEL
   | typeof DESK_ROUTER_ERROR__BAD_PROTECTION_MARKET
+  | typeof DESK_ROUTER_ERROR__BAD_SIM_MARKET
   | typeof DESK_ROUTER_ERROR__BAD_WINDOW
+  | typeof DESK_ROUTER_ERROR__DEBIT_EXCEEDS_AMOUNT
   | typeof DESK_ROUTER_ERROR__GRACE_NOT_OVER
+  | typeof DESK_ROUTER_ERROR__HOUR_AMOUNT_CAP
+  | typeof DESK_ROUTER_ERROR__HOUR_CUTOFF
+  | typeof DESK_ROUTER_ERROR__LIQUIDATION_INSIDE_LEVEL
   | typeof DESK_ROUTER_ERROR__MAX_LOSS_CAP
   | typeof DESK_ROUTER_ERROR__MAX_LOSS_EXCEEDED
+  | typeof DESK_ROUTER_ERROR__NO_PRICE
   | typeof DESK_ROUTER_ERROR__NOT_ADMIN
+  | typeof DESK_ROUTER_ERROR__NOT_JUST_OPENED
   | typeof DESK_ROUTER_ERROR__NOT_KEEPER_OR_USER
+  | typeof DESK_ROUTER_ERROR__NOT_MARKET_CREATOR
   | typeof DESK_ROUTER_ERROR__NOT_RESOLVED
+  | typeof DESK_ROUTER_ERROR__NOT_TOUCH_MARKET
   | typeof DESK_ROUTER_ERROR__OVERFLOW
   | typeof DESK_ROUTER_ERROR__PAUSED
   | typeof DESK_ROUTER_ERROR__PERP_ALREADY_CLOSED
   | typeof DESK_ROUTER_ERROR__POSITION_STILL_OPEN
   | typeof DESK_ROUTER_ERROR__PROTECTION_ALREADY_CLAIMED
   | typeof DESK_ROUTER_ERROR__PROTECTION_CLOSED
+  | typeof DESK_ROUTER_ERROR__REFUND_WINDOW
+  | typeof DESK_ROUTER_ERROR__TOUCH_ALREADY_SET
   | typeof DESK_ROUTER_ERROR__WRONG_PROGRAM
   | typeof DESK_ROUTER_ERROR__ZERO_AMOUNT;
 
@@ -73,20 +115,34 @@ let deskRouterErrorMessages: Record<DeskRouterError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
   deskRouterErrorMessages = {
     [DESK_ROUTER_ERROR__ACCOUNT_MISMATCH]: `Account does not belong to this trade`,
+    [DESK_ROUTER_ERROR__ALREADY_PAID]: `Position is already paid`,
+    [DESK_ROUTER_ERROR__BAD_HOUR]: `Hour must last 5 to 60 minutes, be live, and end with its pm-AMM market`,
+    [DESK_ROUTER_ERROR__BAD_LEVEL]: `Touch level must sit beyond the hour's open price`,
     [DESK_ROUTER_ERROR__BAD_PROTECTION_MARKET]: `Protection market is not a valid pm-AMM market from our market creator`,
+    [DESK_ROUTER_ERROR__BAD_SIM_MARKET]: `Sim market does not match the hour's symbol or is inactive`,
     [DESK_ROUTER_ERROR__BAD_WINDOW]: `window_close must be in the future and no later than the protection market end`,
+    [DESK_ROUTER_ERROR__DEBIT_EXCEEDS_AMOUNT]: `The position would debit more than its amount`,
     [DESK_ROUTER_ERROR__GRACE_NOT_OVER]: `force_close opens at window_close + grace`,
+    [DESK_ROUTER_ERROR__HOUR_AMOUNT_CAP]: `Amount must be > 0 and within the per-position cap`,
+    [DESK_ROUTER_ERROR__HOUR_CUTOFF]: `This hour stopped taking new positions`,
+    [DESK_ROUTER_ERROR__LIQUIDATION_INSIDE_LEVEL]: `Liquidation price sits inside the refund level`,
     [DESK_ROUTER_ERROR__MAX_LOSS_CAP]: `max_loss must be > 0 and within the per-trade cap`,
     [DESK_ROUTER_ERROR__MAX_LOSS_EXCEEDED]: `The trade would debit more than max_loss`,
+    [DESK_ROUTER_ERROR__NO_PRICE]: `Sim market has no price`,
     [DESK_ROUTER_ERROR__NOT_ADMIN]: `Only the admin can do this`,
+    [DESK_ROUTER_ERROR__NOT_JUST_OPENED]: `Refunded trades are registered in the transaction that opens them`,
     [DESK_ROUTER_ERROR__NOT_KEEPER_OR_USER]: `Only the keeper (after window close) or the trade's user can close`,
+    [DESK_ROUTER_ERROR__NOT_MARKET_CREATOR]: `Only the market creator can do this`,
     [DESK_ROUTER_ERROR__NOT_RESOLVED]: `Protection market is not resolved yet`,
+    [DESK_ROUTER_ERROR__NOT_TOUCH_MARKET]: `Trade is not on this hour's touch market for its side`,
     [DESK_ROUTER_ERROR__OVERFLOW]: `Math overflow`,
     [DESK_ROUTER_ERROR__PAUSED]: `New trades are paused`,
     [DESK_ROUTER_ERROR__PERP_ALREADY_CLOSED]: `Perp leg is already closed`,
     [DESK_ROUTER_ERROR__POSITION_STILL_OPEN]: `Perp position still exists on the sim`,
     [DESK_ROUTER_ERROR__PROTECTION_ALREADY_CLAIMED]: `Protection is already claimed`,
     [DESK_ROUTER_ERROR__PROTECTION_CLOSED]: `Protection market is resolved or expired`,
+    [DESK_ROUTER_ERROR__REFUND_WINDOW]: `Refunded trades must close before the hour's touch window ends`,
+    [DESK_ROUTER_ERROR__TOUCH_ALREADY_SET]: `This hour's touch market is already set`,
     [DESK_ROUTER_ERROR__WRONG_PROGRAM]: `Program is not the one pinned in Config`,
     [DESK_ROUTER_ERROR__ZERO_AMOUNT]: `Margin and premium must be > 0`,
   };

@@ -10,8 +10,9 @@ use anchor_lang::{
 const MARKET_DISC: [u8; 8] = [219, 190, 213, 55, 0, 227, 198, 154];
 const SWAP_DISC: [u8; 8] = [248, 198, 158, 145, 225, 117, 135, 200];
 const CLAIM_DISC: [u8; 8] = [161, 215, 24, 59, 14, 236, 242, 221];
-/// `SwapDirection::UsdcToYes`.
-const USDC_TO_YES: u8 = 0;
+/// `SwapDirection::UsdcToYes` / `UsdcToNo` (IDL enum order).
+pub const USDC_TO_YES: u8 = 0;
+pub const USDC_TO_NO: u8 = 1;
 
 /// Fields of the pm-AMM `Market` account the router reads. Borsh layout offsets:
 /// authority 8, market_id 40, collateral_mint 48, yes_mint 80, no_mint 112, vault 144,
@@ -78,8 +79,22 @@ pub fn buy_yes<'info>(
     min_output: u64,
     seeds: &[&[u8]],
 ) -> Result<()> {
+    buy(a, dao_usdc, creator_usdc, USDC_TO_YES, amount_in, min_output, seeds)
+}
+
+/// `swap(direction, amount_in, min_output)` for `USDC_TO_YES` or `USDC_TO_NO`.
+pub fn buy<'info>(
+    a: &PmAccounts<'_, 'info>,
+    dao_usdc: &AccountInfo<'info>,
+    creator_usdc: &AccountInfo<'info>,
+    direction: u8,
+    amount_in: u64,
+    min_output: u64,
+    seeds: &[&[u8]],
+) -> Result<()> {
+    require!(direction == USDC_TO_YES || direction == USDC_TO_NO, crate::error::RouterError::BadProtectionMarket);
     let mut data = SWAP_DISC.to_vec();
-    data.push(USDC_TO_YES);
+    data.push(direction);
     data.extend_from_slice(&amount_in.to_le_bytes());
     data.extend_from_slice(&min_output.to_le_bytes());
     let metas = vec![

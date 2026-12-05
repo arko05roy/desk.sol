@@ -37,46 +37,82 @@ import {
 import {
   getConfigCodec,
   getEventTradeCodec,
+  getHourBookCodec,
+  getHourConfigCodec,
+  getHourPositionCodec,
+  getRefundLinkCodec,
   type Config,
   type ConfigArgs,
   type EventTrade,
   type EventTradeArgs,
+  type HourBook,
+  type HourBookArgs,
+  type HourConfig,
+  type HourConfigArgs,
+  type HourPosition,
+  type HourPositionArgs,
+  type RefundLink,
+  type RefundLinkArgs,
 } from "../accounts/index.js";
 import {
+  getClaimHourInstructionAsync,
   getClaimProtectionInstructionAsync,
   getCloseEventTradeInstructionAsync,
   getForceCloseInstructionAsync,
   getInitConfigInstructionAsync,
+  getInitHourBookInstructionAsync,
   getLiquidateEventTradeInstructionAsync,
   getOpenEventTradeInstructionAsync,
+  getRegisterRefundedTradeInstructionAsync,
+  getSetHourConfigInstructionAsync,
+  getSetTouchMarketInstructionAsync,
   getSyncClosedPositionInstruction,
+  getTakeHourInstructionAsync,
   getUpdateConfigInstructionAsync,
+  parseClaimHourInstruction,
   parseClaimProtectionInstruction,
   parseCloseEventTradeInstruction,
   parseForceCloseInstruction,
   parseInitConfigInstruction,
+  parseInitHourBookInstruction,
   parseLiquidateEventTradeInstruction,
   parseOpenEventTradeInstruction,
+  parseRegisterRefundedTradeInstruction,
+  parseSetHourConfigInstruction,
+  parseSetTouchMarketInstruction,
   parseSyncClosedPositionInstruction,
+  parseTakeHourInstruction,
   parseUpdateConfigInstruction,
+  type ClaimHourAsyncInput,
   type ClaimProtectionAsyncInput,
   type CloseEventTradeAsyncInput,
   type ForceCloseAsyncInput,
   type InitConfigAsyncInput,
+  type InitHourBookAsyncInput,
   type LiquidateEventTradeAsyncInput,
   type OpenEventTradeAsyncInput,
+  type ParsedClaimHourInstruction,
   type ParsedClaimProtectionInstruction,
   type ParsedCloseEventTradeInstruction,
   type ParsedForceCloseInstruction,
   type ParsedInitConfigInstruction,
+  type ParsedInitHourBookInstruction,
   type ParsedLiquidateEventTradeInstruction,
   type ParsedOpenEventTradeInstruction,
+  type ParsedRegisterRefundedTradeInstruction,
+  type ParsedSetHourConfigInstruction,
+  type ParsedSetTouchMarketInstruction,
   type ParsedSyncClosedPositionInstruction,
+  type ParsedTakeHourInstruction,
   type ParsedUpdateConfigInstruction,
+  type RegisterRefundedTradeAsyncInput,
+  type SetHourConfigAsyncInput,
+  type SetTouchMarketAsyncInput,
   type SyncClosedPositionInput,
+  type TakeHourAsyncInput,
   type UpdateConfigAsyncInput,
 } from "../instructions/index.js";
-import { findConfigPda } from "../pdas/index.js";
+import { findConfigPda, findHourConfigPda, findLinkPda } from "../pdas/index.js";
 
 export const DESK_ROUTER_PROGRAM_ADDRESS =
   "CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE" as Address<"CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE">;
@@ -84,6 +120,10 @@ export const DESK_ROUTER_PROGRAM_ADDRESS =
 export enum DeskRouterAccount {
   Config,
   EventTrade,
+  HourBook,
+  HourConfig,
+  HourPosition,
+  RefundLink,
 }
 
 export function identifyDeskRouterAccount(
@@ -112,6 +152,50 @@ export function identifyDeskRouterAccount(
   ) {
     return DeskRouterAccount.EventTrade;
   }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([22, 53, 125, 146, 116, 233, 93, 10]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterAccount.HourBook;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([90, 178, 245, 56, 11, 144, 208, 172]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterAccount.HourConfig;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([231, 43, 4, 134, 71, 124, 142, 36]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterAccount.HourPosition;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([214, 92, 166, 3, 91, 233, 55, 244]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterAccount.RefundLink;
+  }
   throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT, {
     accountData: data,
     programName: "deskRouter",
@@ -119,8 +203,13 @@ export function identifyDeskRouterAccount(
 }
 
 export enum DeskRouterEvent {
+  HourBookCreated,
+  HourPaid,
+  HourTaken,
   PerpClosed,
   ProtectionClaimed,
+  RefundedTradeOpened,
+  TouchMarketSet,
   TradeOpened,
   TradeSettled,
 }
@@ -129,6 +218,39 @@ export function identifyDeskRouterEvent(
   event: { data: ReadonlyUint8Array } | ReadonlyUint8Array,
 ): DeskRouterEvent {
   const data = "data" in event ? event.data : event;
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([201, 53, 76, 17, 156, 77, 126, 76]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterEvent.HourBookCreated;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([211, 201, 188, 17, 134, 233, 125, 225]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterEvent.HourPaid;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([222, 21, 80, 214, 56, 176, 41, 7]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterEvent.HourTaken;
+  }
   if (
     containsBytes(
       data,
@@ -150,6 +272,28 @@ export function identifyDeskRouterEvent(
     )
   ) {
     return DeskRouterEvent.ProtectionClaimed;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([118, 132, 223, 205, 16, 137, 131, 3]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterEvent.RefundedTradeOpened;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([90, 100, 85, 220, 32, 110, 8, 141]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterEvent.TouchMarketSet;
   }
   if (
     containsBytes(
@@ -177,13 +321,19 @@ export function identifyDeskRouterEvent(
 }
 
 export enum DeskRouterInstruction {
+  ClaimHour,
   ClaimProtection,
   CloseEventTrade,
   ForceClose,
   InitConfig,
+  InitHourBook,
   LiquidateEventTrade,
   OpenEventTrade,
+  RegisterRefundedTrade,
+  SetHourConfig,
+  SetTouchMarket,
   SyncClosedPosition,
+  TakeHour,
   UpdateConfig,
 }
 
@@ -191,6 +341,17 @@ export function identifyDeskRouterInstruction(
   instruction: { data: ReadonlyUint8Array } | ReadonlyUint8Array,
 ): DeskRouterInstruction {
   const data = "data" in instruction ? instruction.data : instruction;
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([244, 129, 98, 8, 135, 232, 153, 3]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterInstruction.ClaimHour;
+  }
   if (
     containsBytes(
       data,
@@ -239,6 +400,17 @@ export function identifyDeskRouterInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([131, 6, 36, 204, 90, 165, 102, 139]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterInstruction.InitHourBook;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([45, 231, 76, 159, 6, 51, 135, 37]),
       ),
       0,
@@ -261,12 +433,56 @@ export function identifyDeskRouterInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([245, 88, 181, 109, 221, 239, 187, 227]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterInstruction.RegisterRefundedTrade;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([116, 237, 178, 29, 27, 91, 59, 206]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterInstruction.SetHourConfig;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([221, 184, 174, 22, 93, 158, 19, 250]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterInstruction.SetTouchMarket;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([69, 14, 15, 10, 238, 113, 31, 139]),
       ),
       0,
     )
   ) {
     return DeskRouterInstruction.SyncClosedPosition;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([135, 34, 4, 185, 40, 252, 125, 175]),
+      ),
+      0,
+    )
+  ) {
+    return DeskRouterInstruction.TakeHour;
   }
   if (
     containsBytes(
@@ -288,6 +504,7 @@ export function identifyDeskRouterInstruction(
 export type ParsedDeskRouterInstruction<
   TProgram extends string = "CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE",
 > =
+  | ({ instructionType: DeskRouterInstruction.ClaimHour } & ParsedClaimHourInstruction<TProgram>)
   | ({
       instructionType: DeskRouterInstruction.ClaimProtection;
     } & ParsedClaimProtectionInstruction<TProgram>)
@@ -297,14 +514,27 @@ export type ParsedDeskRouterInstruction<
   | ({ instructionType: DeskRouterInstruction.ForceClose } & ParsedForceCloseInstruction<TProgram>)
   | ({ instructionType: DeskRouterInstruction.InitConfig } & ParsedInitConfigInstruction<TProgram>)
   | ({
+      instructionType: DeskRouterInstruction.InitHourBook;
+    } & ParsedInitHourBookInstruction<TProgram>)
+  | ({
       instructionType: DeskRouterInstruction.LiquidateEventTrade;
     } & ParsedLiquidateEventTradeInstruction<TProgram>)
   | ({
       instructionType: DeskRouterInstruction.OpenEventTrade;
     } & ParsedOpenEventTradeInstruction<TProgram>)
   | ({
+      instructionType: DeskRouterInstruction.RegisterRefundedTrade;
+    } & ParsedRegisterRefundedTradeInstruction<TProgram>)
+  | ({
+      instructionType: DeskRouterInstruction.SetHourConfig;
+    } & ParsedSetHourConfigInstruction<TProgram>)
+  | ({
+      instructionType: DeskRouterInstruction.SetTouchMarket;
+    } & ParsedSetTouchMarketInstruction<TProgram>)
+  | ({
       instructionType: DeskRouterInstruction.SyncClosedPosition;
     } & ParsedSyncClosedPositionInstruction<TProgram>)
+  | ({ instructionType: DeskRouterInstruction.TakeHour } & ParsedTakeHourInstruction<TProgram>)
   | ({
       instructionType: DeskRouterInstruction.UpdateConfig;
     } & ParsedUpdateConfigInstruction<TProgram>);
@@ -314,6 +544,13 @@ export function parseDeskRouterInstruction<TProgram extends string>(
 ): ParsedDeskRouterInstruction<TProgram> {
   const instructionType = identifyDeskRouterInstruction(instruction);
   switch (instructionType) {
+    case DeskRouterInstruction.ClaimHour: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskRouterInstruction.ClaimHour,
+        ...parseClaimHourInstruction(instruction),
+      };
+    }
     case DeskRouterInstruction.ClaimProtection: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -342,6 +579,13 @@ export function parseDeskRouterInstruction<TProgram extends string>(
         ...parseInitConfigInstruction(instruction),
       };
     }
+    case DeskRouterInstruction.InitHourBook: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskRouterInstruction.InitHourBook,
+        ...parseInitHourBookInstruction(instruction),
+      };
+    }
     case DeskRouterInstruction.LiquidateEventTrade: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -356,11 +600,39 @@ export function parseDeskRouterInstruction<TProgram extends string>(
         ...parseOpenEventTradeInstruction(instruction),
       };
     }
+    case DeskRouterInstruction.RegisterRefundedTrade: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskRouterInstruction.RegisterRefundedTrade,
+        ...parseRegisterRefundedTradeInstruction(instruction),
+      };
+    }
+    case DeskRouterInstruction.SetHourConfig: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskRouterInstruction.SetHourConfig,
+        ...parseSetHourConfigInstruction(instruction),
+      };
+    }
+    case DeskRouterInstruction.SetTouchMarket: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskRouterInstruction.SetTouchMarket,
+        ...parseSetTouchMarketInstruction(instruction),
+      };
+    }
     case DeskRouterInstruction.SyncClosedPosition: {
       assertIsInstructionWithAccounts(instruction);
       return {
         instructionType: DeskRouterInstruction.SyncClosedPosition,
         ...parseSyncClosedPositionInstruction(instruction),
+      };
+    }
+    case DeskRouterInstruction.TakeHour: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskRouterInstruction.TakeHour,
+        ...parseTakeHourInstruction(instruction),
       };
     }
     case DeskRouterInstruction.UpdateConfig: {
@@ -391,9 +663,20 @@ export type DeskRouterPluginAccounts = {
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
   eventTrade: ReturnType<typeof getEventTradeCodec> &
     SelfFetchFunctions<EventTradeArgs, EventTrade>;
+  hourBook: ReturnType<typeof getHourBookCodec> & SelfFetchFunctions<HourBookArgs, HourBook>;
+  hourConfig: ReturnType<typeof getHourConfigCodec> &
+    SelfFetchFunctions<HourConfigArgs, HourConfig>;
+  hourPosition: ReturnType<typeof getHourPositionCodec> &
+    SelfFetchFunctions<HourPositionArgs, HourPosition>;
+  refundLink: ReturnType<typeof getRefundLinkCodec> &
+    SelfFetchFunctions<RefundLinkArgs, RefundLink>;
 };
 
 export type DeskRouterPluginInstructions = {
+  claimHour: (
+    input: ClaimHourAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getClaimHourInstructionAsync> & SelfPlanAndSendFunctions;
   claimProtection: (
     input: ClaimProtectionAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -410,6 +693,10 @@ export type DeskRouterPluginInstructions = {
     input: InitConfigAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getInitConfigInstructionAsync> & SelfPlanAndSendFunctions;
+  initHourBook: (
+    input: InitHourBookAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getInitHourBookInstructionAsync> & SelfPlanAndSendFunctions;
   liquidateEventTrade: (
     input: LiquidateEventTradeAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -418,17 +705,37 @@ export type DeskRouterPluginInstructions = {
     input: OpenEventTradeAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getOpenEventTradeInstructionAsync> & SelfPlanAndSendFunctions;
+  registerRefundedTrade: (
+    input: RegisterRefundedTradeAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRegisterRefundedTradeInstructionAsync> & SelfPlanAndSendFunctions;
+  setHourConfig: (
+    input: SetHourConfigAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getSetHourConfigInstructionAsync> & SelfPlanAndSendFunctions;
+  setTouchMarket: (
+    input: SetTouchMarketAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getSetTouchMarketInstructionAsync> & SelfPlanAndSendFunctions;
   syncClosedPosition: (
     input: SyncClosedPositionInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getSyncClosedPositionInstruction> & SelfPlanAndSendFunctions;
+  takeHour: (
+    input: TakeHourAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getTakeHourInstructionAsync> & SelfPlanAndSendFunctions;
   updateConfig: (
     input: UpdateConfigAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getUpdateConfigInstructionAsync> & SelfPlanAndSendFunctions;
 };
 
-export type DeskRouterPluginPdas = { config: typeof findConfigPda };
+export type DeskRouterPluginPdas = {
+  config: typeof findConfigPda;
+  hourConfig: typeof findHourConfigPda;
+  link: typeof findLinkPda;
+};
 
 export type DeskRouterPluginRequirements = ClientWithRpc<
   GetAccountInfoApi & GetMultipleAccountsApi
@@ -445,8 +752,19 @@ export function deskRouterProgram(config: { programAddress?: Address | HasAddres
         accounts: {
           config: addSelfFetchFunctions(client, getConfigCodec()),
           eventTrade: addSelfFetchFunctions(client, getEventTradeCodec()),
+          hourBook: addSelfFetchFunctions(client, getHourBookCodec()),
+          hourConfig: addSelfFetchFunctions(client, getHourConfigCodec()),
+          hourPosition: addSelfFetchFunctions(client, getHourPositionCodec()),
+          refundLink: addSelfFetchFunctions(client, getRefundLinkCodec()),
         },
         instructions: {
+          claimHour: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getClaimHourInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           claimProtection: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -475,6 +793,13 @@ export function deskRouterProgram(config: { programAddress?: Address | HasAddres
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
+          initHourBook: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getInitHourBookInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           liquidateEventTrade: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -489,10 +814,38 @@ export function deskRouterProgram(config: { programAddress?: Address | HasAddres
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
+          registerRefundedTrade: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRegisterRefundedTradeInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          setHourConfig: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetHourConfigInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          setTouchMarket: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetTouchMarketInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           syncClosedPosition: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
               getSyncClosedPositionInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          takeHour: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getTakeHourInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
@@ -507,6 +860,14 @@ export function deskRouterProgram(config: { programAddress?: Address | HasAddres
         pdas: {
           config: (pdaConfig) =>
             findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          hourConfig: (pdaConfig) =>
+            findHourConfigPda({
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
+          link: (seeds, pdaConfig) =>
+            findLinkPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
         },
         identifyAccount: identifyDeskRouterAccount,
         identifyInstruction: identifyDeskRouterInstruction,

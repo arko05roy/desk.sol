@@ -76,3 +76,18 @@ export const PROTECTION_DEFAULTS = {
 
 /** No new trades in the last stretch of a window, so the keeper isn't racing opens. */
 export const TRADING_CUTOFF_BEFORE_CLOSE_S = 10 * 60;
+
+/** v2 hours (PRD v2 §3, §6.4). On-chain values live in the router's HourConfig PDA. */
+export const HOUR_DEFAULTS = {
+  /** `take_hour` refused from end − this (the API stops quoting a little earlier). */
+  hourlyCutoffS: 180,
+  /** Refunded trades refused from end − this (the touch market keeps ≥ 300 s, R13). */
+  refundCutoffS: 600,
+  /** Refunded trades close by end − this, inside the touch window (I2). */
+  refundCloseLeadS: 120,
+  /** Our pm-AMM liquidity leaves at end − this (acts as the trading cutoff, §3.1.4). */
+  lpWithdrawLeadS: 120,
+  maxHourAmountUsd: 250,
+  hourlyAmountPresetsUsd: [5, 10, 20, 50] as const,
+  refundedAmountPresetsUsd: [20, 50, 100] as const,
+} as const;

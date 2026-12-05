@@ -5,7 +5,10 @@
 
 use anchor_lang::{prelude::Pubkey, AccountDeserialize, InstructionData, ToAccountMetas};
 use desk_perp_sim::{accounts as sim_acc, instruction as sim_ix, MarketParams, PriceSource, Side};
-use desk_router::{accounts as acc, instruction as ix, ConfigArgs, EventTrade, OpenArgs, TradeState};
+use desk_router::{
+    accounts as acc, instruction as ix, ConfigArgs, EventTrade, HourBook, HourConfigArgs, HourPosition, HourPositionState, InitHourBookArgs,
+    OpenArgs, RefundLink, TakeHourArgs, TouchDir, TradeState,
+};
 use litesvm::LiteSVM;
 use litesvm_token::{get_spl_account, spl_token::state::Account as TokenAccount, CreateAssociatedTokenAccount, CreateMint, MintTo};
 use solana_clock::Clock;
@@ -69,6 +72,7 @@ fn disc(name: &str) -> Vec<u8> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Pm {
     market: Pubkey,
     yes: Pubkey,
@@ -198,6 +202,20 @@ impl Env {
     }
 
     fn create_pm_market(&mut self, id: u64, seed: u64) -> Pm {
+        self.create_pm_market_at(id, seed, NOW + PM_END, 1_500)
+    }
+
+    fn create_pm_market_at(&mut self, id: u64, seed: u64, end_ts: i64, initial_price_bps: u16) -> Pm {
+        let c = self.creator.insecure_clone();
+        let (pm, init, deposit) = self.pm_market_ixs(id, seed, end_ts, initial_price_bps);
+        let cu_init = self.send(&[cu_limit(1_400_000), init], &[&c]).unwrap();
+        let cu_dep = self.send(&[cu_limit(1_400_000), deposit], &[&c]).unwrap();
+        println!("pm initialize_market: {cu_init} CU, deposit_liquidity: {cu_dep} CU");
+        pm
+    }
+
+    /// initialize_market + deposit_liquidity (funds the creator's ATA with `seed`).
+    fn pm_market_ixs(&mut self, id: u64, seed: u64, end_ts: i64, initial_price_bps: u16) -> (Pm, Instruction, Instruction) {
         let c = self.creator.insecure_clone();
         let market = pda(&[b"market", &id.to_le_bytes()], &PM);
         let yes = pda(&[b"yes_mint", market.as_ref()], &PM);
@@ -207,10 +225,10 @@ impl Env {
         let name = "NVDA gap down 5%";
         let mut data = disc("initialize_market");
         data.extend_from_slice(&id.to_le_bytes());
-        data.extend_from_slice(&(NOW + PM_END).to_le_bytes());
+        data.extend_from_slice(&end_ts.to_le_bytes());
         data.extend_from_slice(&(name.len() as u32).to_le_bytes());
         data.extend_from_slice(name.as_bytes());
-        data.extend_from_slice(&1_500u16.to_le_bytes());
+        data.extend_from_slice(&initial_price_bps.to_le_bytes());
         let init = Instruction {
             program_id: PM,
             accounts: vec![
@@ -246,18 +264,21 @@ impl Env {
             ],
             data,
         };
-        self.send(&[cu_limit(1_400_000), init], &[&c]).unwrap();
-        self.send(&[cu_limit(1_400_000), deposit], &[&c]).unwrap();
-        Pm { market, yes, no, vault }
+        (Pm { market, yes, no, vault }, init, deposit)
     }
 
     fn resolve(&mut self, yes_wins: bool) {
+        let m = self.pm.market;
+        self.resolve_market(&m, yes_wins);
+    }
+
+    fn resolve_market(&mut self, market: &Pubkey, yes_wins: bool) {
         let c = self.creator.insecure_clone();
         let mut data = disc("resolve_market");
         data.push(if yes_wins { 0 } else { 1 });
         let ixn = Instruction {
             program_id: PM,
-            accounts: vec![AccountMeta::new_readonly(c.pubkey(), true), AccountMeta::new(self.pm.market, false)],
+            accounts: vec![AccountMeta::new_readonly(c.pubkey(), true), AccountMeta::new(*market, false)],
             data,
         };
         self.send(&[ixn], &[&c]).unwrap();
@@ -325,9 +346,18 @@ impl Env {
     }
 
     fn open(&mut self, u: &User, nonce: u64, side: Side, margin: u64, premium: u64, max_loss: u64, min_yes_out: u64) -> Result<Trade, String> {
+        let ixn = self.open_ix(u, nonce, side, margin, 50_000, premium, max_loss, min_yes_out, &Pm { ..self.pm }, NOW + WINDOW);
+        let t = self.addrs(u, nonce);
+        let cu = self.send(&[cu_limit(1_400_000), ixn], &[&u.kp])?;
+        println!("open_event_trade: {cu} CU");
+        Ok(t)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn open_ix(&self, u: &User, nonce: u64, side: Side, margin: u64, leverage_bps: u32, premium: u64, max_loss: u64, min_yes_out: u64, pm: &Pm, window_close: i64) -> Instruction {
         let t = self.addrs(u, nonce);
         let user = u.kp.pubkey();
-        let ixn = Instruction {
+        Instruction {
             program_id: desk_router::ID,
             accounts: acc::OpenEventTrade {
                 user,
@@ -342,13 +372,13 @@ impl Env {
                 sim_vault: self.sim_vault,
                 oracle: None,
                 pm_program: PM,
-                pm_market: self.pm.market,
-                yes_mint: self.pm.yes,
-                no_mint: self.pm.no,
-                pm_vault: self.pm.vault,
+                pm_market: pm.market,
+                yes_mint: pm.yes,
+                no_mint: pm.no,
+                pm_vault: pm.vault,
                 escrow_usdc: ata(&t.pda, &self.mint),
-                escrow_yes: ata(&t.pda, &self.pm.yes),
-                escrow_no: ata(&t.pda, &self.pm.no),
+                escrow_yes: ata(&t.pda, &pm.yes),
+                escrow_no: ata(&t.pda, &pm.no),
                 dao_usdc: ata(&DAO, &self.mint),
                 creator_usdc: ata(&self.creator.pubkey(), &self.mint),
                 token_program: TOKEN,
@@ -357,23 +387,10 @@ impl Env {
             }
             .to_account_metas(None),
             data: ix::OpenEventTrade {
-                args: OpenArgs {
-                    nonce,
-                    moment_id: moment(),
-                    side,
-                    margin,
-                    leverage_bps: 50_000,
-                    premium,
-                    min_yes_out,
-                    max_loss,
-                    window_close: NOW + WINDOW,
-                },
+                args: OpenArgs { nonce, moment_id: moment(), side, margin, leverage_bps, premium, min_yes_out, max_loss, window_close },
             }
             .data(),
-        };
-        let cu = self.send(&[cu_limit(1_400_000), ixn], &[&u.kp])?;
-        println!("open_event_trade: {cu} CU");
-        Ok(t)
+        }
     }
 
     fn close_ix(&self, caller: &Pubkey, u: &User, t: &Trade, data: Vec<u8>) -> Instruction {
@@ -682,4 +699,447 @@ fn foreign_protection_market_is_refused() {
     e.fund_ata(&c, 0);
     e.creator = real_creator;
     assert_err(e.open(&u, 1, Side::Up, 40 * USDC, 10 * USDC, 51 * USDC, 1), "BadProtectionMarket");
+}
+
+// ======================================================================= v2: hours (V2.1)
+
+const HOUR_START: i64 = NOW;
+const HOUR_END: i64 = NOW + 3_600;
+const HOURLY_CUTOFF: u32 = 180;
+const REFUND_CUTOFF: u32 = 600;
+const CLOSE_LEAD: u32 = 120;
+const MAX_HOUR: u64 = 250 * USDC;
+
+struct Hour {
+    book: Pubkey,
+    updown: Pm,
+}
+
+#[derive(Debug)]
+struct HourPos {
+    pda: Pubkey,
+}
+
+impl Env {
+    fn set_hour_config(&mut self, a: HourConfigArgs) -> Result<u64, String> {
+        let admin = self.admin.insecure_clone();
+        let ixn = Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::SetHourConfig {
+                admin: admin.pubkey(),
+                config: self.config,
+                hour_config: pda(&[b"hour_config"], &desk_router::ID),
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: ix::SetHourConfig { args: a }.data(),
+        };
+        self.send(&[ixn], &[&admin])
+    }
+
+    fn hours(&mut self) {
+        self.set_hour_config(HourConfigArgs {
+            hourly_cutoff_s: HOURLY_CUTOFF,
+            refund_cutoff_s: REFUND_CUTOFF,
+            refund_close_lead_s: CLOSE_LEAD,
+            max_hour_amount: MAX_HOUR,
+        })
+        .unwrap();
+    }
+
+    fn book_addr(symbol: &str, start: i64) -> Pubkey {
+        pda(&[b"hour", &sym(symbol), &start.to_le_bytes()], &desk_router::ID)
+    }
+
+    fn init_book_ix(&self, signer: &Pubkey, start: i64, end: i64, updown: &Pubkey) -> Instruction {
+        Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::InitHourBook {
+                market_creator: *signer,
+                config: self.config,
+                hour_book: Self::book_addr("NVDA", start),
+                sim_market: self.sim_market,
+                updown_market: *updown,
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: ix::InitHourBook { args: InitHourBookArgs { symbol: sym("NVDA"), hour_start: start, end_ts: end, session_flags: 0 } }.data(),
+        }
+    }
+
+    /// An NVDA hour [HOUR_START, HOUR_END) with a 50/50 Up/Down market seeded with $1,000.
+    fn hour(&mut self, market_id: u64) -> Hour {
+        let updown = self.create_pm_market_at(market_id, 1_000 * USDC, HOUR_END, 5_000);
+        let c = self.creator.insecure_clone();
+        let i = self.init_book_ix(&c.pubkey(), HOUR_START, HOUR_END, &updown.market);
+        self.send(&[i], &[&c]).unwrap();
+        Hour { book: Self::book_addr("NVDA", HOUR_START), updown }
+    }
+
+    fn set_touch(&mut self, h: &Hour, dir: TouchDir, market: &Pubkey, level_e8: u64) -> Result<u64, String> {
+        let c = self.creator.insecure_clone();
+        let ixn = Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::SetTouchMarket { market_creator: c.pubkey(), config: self.config, hour_book: h.book, touch_market: *market }
+                .to_account_metas(None),
+            data: ix::SetTouchMarket { dir, level_e8 }.data(),
+        };
+        self.send(&[ixn], &[&c])
+    }
+
+    fn book(&self, h: &Hour) -> HourBook {
+        HourBook::try_deserialize(&mut self.svm.get_account(&h.book).unwrap().data.as_slice()).unwrap()
+    }
+
+    fn hpos_addr(&self, u: &User, h: &Hour, nonce: u64) -> Pubkey {
+        pda(&[b"hpos", u.kp.pubkey().as_ref(), h.book.as_ref(), &nonce.to_le_bytes()], &desk_router::ID)
+    }
+
+    fn take(&mut self, u: &User, h: &Hour, nonce: u64, side: Side, amount: u64, min_out: u64) -> Result<HourPos, String> {
+        let p = self.hpos_addr(u, h, nonce);
+        let m = h.updown;
+        let ixn = Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::TakeHour {
+                user: u.kp.pubkey(),
+                config: self.config,
+                hour_config: pda(&[b"hour_config"], &desk_router::ID),
+                hour_book: h.book,
+                position: p,
+                user_usdc: u.ata,
+                mint: self.mint,
+                pm_program: PM,
+                pm_market: m.market,
+                yes_mint: m.yes,
+                no_mint: m.no,
+                pm_vault: m.vault,
+                escrow_usdc: ata(&p, &self.mint),
+                escrow_yes: ata(&p, &m.yes),
+                escrow_no: ata(&p, &m.no),
+                dao_usdc: ata(&DAO, &self.mint),
+                creator_usdc: ata(&self.creator.pubkey(), &self.mint),
+                token_program: TOKEN,
+                associated_token_program: ATA,
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: ix::TakeHour { args: TakeHourArgs { nonce, side, amount, min_out } }.data(),
+        };
+        let cu = self.send(&[cu_limit(1_400_000), ixn], &[&u.kp])?;
+        println!("take_hour: {cu} CU");
+        Ok(HourPos { pda: p })
+    }
+
+    fn hpos(&self, p: &HourPos) -> HourPosition {
+        HourPosition::try_deserialize(&mut self.svm.get_account(&p.pda).unwrap().data.as_slice()).unwrap()
+    }
+
+    fn claim_hour(&mut self, caller: &Keypair, u: &User, h: &Hour, p: &HourPos) -> Result<u64, String> {
+        let m = h.updown;
+        let ixn = Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::ClaimHour {
+                caller: caller.pubkey(),
+                config: self.config,
+                hour_book: h.book,
+                position: p.pda,
+                user: u.kp.pubkey(),
+                user_usdc: u.ata,
+                mint: self.mint,
+                pm_program: PM,
+                pm_market: m.market,
+                yes_mint: m.yes,
+                no_mint: m.no,
+                pm_vault: m.vault,
+                escrow_usdc: ata(&p.pda, &self.mint),
+                escrow_yes: ata(&p.pda, &m.yes),
+                escrow_no: ata(&p.pda, &m.no),
+                token_program: TOKEN,
+            }
+            .to_account_metas(None),
+            data: ix::ClaimHour {}.data(),
+        };
+        let cu = self.send(&[cu_limit(1_400_000), ixn], &[caller])?;
+        println!("claim_hour: {cu} CU");
+        Ok(cu)
+    }
+
+    fn register_ix(&self, u: &User, h: &Hour, t: &Trade) -> Instruction {
+        Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::RegisterRefundedTrade {
+                user: u.kp.pubkey(),
+                hour_config: pda(&[b"hour_config"], &desk_router::ID),
+                hour_book: h.book,
+                trade: t.pda,
+                sim_market: self.sim_market,
+                sim_position: t.position,
+                link: pda(&[b"refund", t.pda.as_ref()], &desk_router::ID),
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: ix::RegisterRefundedTrade {}.data(),
+        }
+    }
+
+    /// open_event_trade + register_refunded_trade in one transaction (what /refunded/build sends).
+    #[allow(clippy::too_many_arguments)]
+    fn open_refunded(&mut self, u: &User, h: &Hour, touch: &Pm, nonce: u64, side: Side, margin: u64, leverage_bps: u32, window_close: i64) -> Result<Trade, String> {
+        let open = self.open_ix(u, nonce, side, margin, leverage_bps, USDC, margin + 2 * USDC + margin * leverage_bps as u64 / 10_000 / 1_000, 0, touch, window_close);
+        let t = self.addrs(u, nonce);
+        let reg = self.register_ix(u, h, &t);
+        let cu = self.send(&[cu_limit(1_400_000), open, reg], &[&u.kp])?;
+        println!("open + register_refunded_trade: {cu} CU");
+        Ok(t)
+    }
+}
+
+/// Take/claim roundtrip: Up and Down positions, debit == amount, the winner gets exactly
+/// tokens × $1, the loser gets 0, escrows close, a second claim fails.
+#[test]
+fn hourly_take_and_claim_roundtrip() {
+    let mut e = Env::new();
+    e.hours();
+    let h = e.hour(100);
+    let b = e.book(&h);
+    assert_eq!((b.open_e8, b.end_ts, b.updown_market), (PX, HOUR_END, h.updown.market));
+
+    let up = e.user(100 * USDC);
+    let down = e.user(100 * USDC);
+    let pu = e.take(&up, &h, 1, Side::Up, 20 * USDC, 1).unwrap();
+    let pd = e.take(&down, &h, 1, Side::Down, 10 * USDC, 1).unwrap();
+    let (su, sd) = (e.hpos(&pu), e.hpos(&pd));
+    assert_eq!((su.debit, sd.debit), (20 * USDC, 10 * USDC), "I1: debit == amount");
+    assert_eq!(e.balance(&up.ata), 80 * USDC);
+    assert!(su.tokens > 20 * USDC && sd.tokens > 10 * USDC, "50/50 market pays more than the stake");
+
+    // Up wins.
+    e.set_time(HOUR_END + 5);
+    e.resolve_market(&h.updown.market, true);
+    let anyone = e.stranger();
+    e.claim_hour(&anyone, &up, &h, &pu).unwrap();
+    e.claim_hour(&anyone, &down, &h, &pd).unwrap();
+    let (su, sd) = (e.hpos(&pu), e.hpos(&pd));
+    assert_eq!(su.payout, su.tokens, "winner gets tokens × $1");
+    assert_eq!(e.balance(&up.ata), 80 * USDC + su.tokens);
+    assert_eq!((sd.payout, e.balance(&down.ata)), (0, 90 * USDC));
+    assert_eq!((su.state, sd.state), (HourPositionState::Paid, HourPositionState::Paid));
+    for p in [&pu, &pd] {
+        for m in [&e.mint, &h.updown.yes, &h.updown.no] {
+            assert!(e.svm.get_account(&ata(&p.pda, m)).is_none_or(|a| a.lamports == 0), "escrow closed");
+        }
+    }
+    // A second claim is refused (the escrows are already closed, so Anchor rejects it first).
+    assert!(e.claim_hour(&anyone, &up, &h, &pu).is_err());
+}
+
+#[test]
+fn hourly_down_wins_pays_no_holder() {
+    let mut e = Env::new();
+    e.hours();
+    let h = e.hour(101);
+    let down = e.user(100 * USDC);
+    let p = e.take(&down, &h, 7, Side::Down, 50 * USDC, 1).unwrap();
+    e.set_time(HOUR_END + 5);
+    e.resolve_market(&h.updown.market, false);
+    let anyone = e.stranger();
+    e.claim_hour(&anyone, &down, &h, &p).unwrap();
+    let s = e.hpos(&p);
+    assert_eq!(s.payout, s.tokens);
+    assert_eq!(e.balance(&down.ata), 50 * USDC + s.tokens);
+}
+
+#[test]
+fn hourly_cutoff_cap_and_resolution_guards() {
+    let mut e = Env::new();
+    e.hours();
+    let h = e.hour(102);
+    let u = e.user(1_000 * USDC);
+    assert_err(e.take(&u, &h, 1, Side::Up, MAX_HOUR + 1, 1), "HourAmountCap");
+    assert_err(e.take(&u, &h, 1, Side::Up, 0, 0), "HourAmountCap");
+    e.set_time(HOUR_END - HOURLY_CUTOFF as i64 - 1);
+    let p = e.take(&u, &h, 1, Side::Up, 5 * USDC, 1).unwrap();
+    e.set_time(HOUR_END - HOURLY_CUTOFF as i64);
+    assert_err(e.take(&u, &h, 2, Side::Up, 5 * USDC, 1), "HourCutoff");
+    // Not claimable before resolution.
+    let anyone = e.stranger();
+    assert_err(e.claim_hour(&anyone, &u, &h, &p), "NotResolved");
+    // Slippage guard is pm-AMM's min_output.
+    e.set_time(HOUR_START + 60);
+    assert!(e.take(&u, &h, 3, Side::Up, 5 * USDC, 1_000 * USDC).is_err());
+}
+
+#[test]
+fn hour_book_guards() {
+    let mut e = Env::new();
+    e.hours();
+    let ok = e.create_pm_market_at(110, 1_000 * USDC, HOUR_END, 5_000);
+    let short = e.create_pm_market_at(111, 1_000 * USDC, HOUR_START + 200 + 300, 5_000);
+    let stranger = e.stranger();
+    let i = e.init_book_ix(&stranger.pubkey(), HOUR_START, HOUR_END, &ok.market);
+    assert_err(e.send(&[i], &[&stranger]), "NotMarketCreator");
+    let c = e.creator.insecure_clone();
+    // Hour shorter than its market / mismatched end.
+    let i = e.init_book_ix(&c.pubkey(), HOUR_START, HOUR_END - 60, &ok.market);
+    assert_err(e.send(&[i], &[&c]), "BadHour");
+    // Longer than an hour.
+    let i = e.init_book_ix(&c.pubkey(), HOUR_START - 3_000, HOUR_END, &ok.market);
+    assert_err(e.send(&[i], &[&c]), "BadHour");
+    // Created too early.
+    let i = e.init_book_ix(&c.pubkey(), NOW + 500, NOW + 500 + 300, &short.market);
+    assert_err(e.send(&[i], &[&c]), "BadHour");
+    let i = e.init_book_ix(&c.pubkey(), HOUR_START, HOUR_END, &ok.market);
+    e.send(&[i], &[&c]).unwrap();
+    let h = Hour { book: Env::book_addr("NVDA", HOUR_START), updown: ok };
+
+    // Touch markets: ours, same end, levels on the right side, once per direction.
+    let touch = e.create_pm_market_at(112, 300 * USDC, HOUR_END, 1_000);
+    let wrong_end = e.create_pm_market_at(113, 300 * USDC, HOUR_END + 60, 1_000);
+    assert_err(e.set_touch(&h, TouchDir::Down, &wrong_end.market, 95 * 100_000_000), "BadHour");
+    assert_err(e.set_touch(&h, TouchDir::Down, &h.updown.market, 95 * 100_000_000), "BadProtectionMarket");
+    assert_err(e.set_touch(&h, TouchDir::Down, &touch.market, PX), "BadLevel");
+    assert_err(e.set_touch(&h, TouchDir::Up, &touch.market, PX - 1), "BadLevel");
+    e.set_touch(&h, TouchDir::Down, &touch.market, 95 * 100_000_000).unwrap();
+    let touch2 = e.create_pm_market_at(114, 300 * USDC, HOUR_END, 1_000);
+    assert_err(e.set_touch(&h, TouchDir::Down, &touch2.market, 96 * 100_000_000), "TouchAlreadySet");
+    assert_err(e.set_touch(&h, TouchDir::Up, &touch.market, 105 * 100_000_000), "BadProtectionMarket");
+    e.set_touch(&h, TouchDir::Up, &touch2.market, 105 * 100_000_000).unwrap();
+}
+
+/// 5x, mm 2.5%: liquidation ≈ 17.5% from entry. A level inside that is accepted; one beyond
+/// it (where a liquidation could happen without a touch) is refused and the open reverts.
+#[test]
+fn refunded_trade_level_check() {
+    let mut e = Env::new();
+    e.hours();
+    let h = e.hour(120);
+    let down_touch = e.create_pm_market_at(121, 300 * USDC, HOUR_END, 1_000);
+    let up_touch = e.create_pm_market_at(122, 300 * USDC, HOUR_END, 1_000);
+    e.set_touch(&h, TouchDir::Down, &down_touch.market, 85 * 100_000_000).unwrap();
+    e.set_touch(&h, TouchDir::Up, &up_touch.market, 115 * 100_000_000).unwrap();
+    let u = e.user(500 * USDC);
+    let close_by = HOUR_END - CLOSE_LEAD as i64;
+
+    // 10x: liquidation ≈ 7.5% away, inside the 15% level → refused, nothing opened.
+    let before = e.balance(&u.ata);
+    assert_err(e.open_refunded(&u, &h, &down_touch, 1, Side::Up, 10 * USDC, 100_000, close_by), "LiquidationInsideLevel");
+    assert_eq!(e.balance(&u.ata), before, "open reverted");
+    // Wrong touch market for the side.
+    assert_err(e.open_refunded(&u, &h, &up_touch, 2, Side::Up, 10 * USDC, 50_000, close_by), "NotTouchMarket");
+    // Window must end before the touch window does.
+    assert_err(e.open_refunded(&u, &h, &down_touch, 3, Side::Up, 10 * USDC, 50_000, close_by + 1), "RefundWindow");
+
+    // 5x long and short pass.
+    let t = e.open_refunded(&u, &h, &down_touch, 4, Side::Up, 10 * USDC, 50_000, close_by).unwrap();
+    let link: RefundLink = RefundLink::try_deserialize(&mut e.svm.get_account(&pda(&[b"refund", t.pda.as_ref()], &desk_router::ID)).unwrap().data.as_slice()).unwrap();
+    assert_eq!((link.trade, link.hour_book, link.level_e8), (t.pda, h.book, 85 * 100_000_000));
+    assert!(link.liq_price_e8 <= link.level_e8, "liq {} beyond level {}", link.liq_price_e8, link.level_e8);
+    let s = e.open_refunded(&u, &h, &up_touch, 5, Side::Down, 10 * USDC, 50_000, close_by).unwrap();
+    let _ = s;
+
+    // Registering separately, after the open's slot, is refused.
+    let t6 = e.addrs(&u, 6);
+    let open = e.open_ix(&u, 6, Side::Up, 10 * USDC, 50_000, USDC, 20 * USDC, 0, &down_touch, close_by);
+    e.send(&[cu_limit(1_400_000), open], &[&u.kp]).unwrap();
+    e.set_time(NOW + 1);
+    let reg = e.register_ix(&u, &h, &t6);
+    assert_err(e.send(&[reg], &[&u.kp]), "NotJustOpened");
+
+    // Refund cutoff.
+    e.set_time(HOUR_END - REFUND_CUTOFF as i64);
+    assert_err(e.open_refunded(&u, &h, &down_touch, 7, Side::Up, 10 * USDC, 50_000, close_by), "HourCutoff");
+}
+
+/// Tiny deterministic RNG (no extra dev-dependency).
+struct Lcg(u64);
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 >> 33
+    }
+    fn range(&mut self, lo: u64, hi: u64) -> u64 {
+        lo + self.next() % (hi - lo + 1)
+    }
+}
+
+/// I2 through the real programs: random leverage, level and side; random price paths moved
+/// on the sim; every liquidation the sim accepts happens at a price at or beyond the level
+/// (so the touch market resolves YES). Trades the check refuses never open.
+#[test]
+fn i2_liquidation_implies_touch_random_paths() {
+    let paths: u64 = std::env::var("I2_PATHS").ok().and_then(|v| v.parse().ok()).unwrap_or(300); // V2.1 check: I2_PATHS=1000
+    let mut e = Env::new();
+    e.hours();
+    let h = e.hour(130);
+    let down_touch = e.create_pm_market_at(131, 100_000 * USDC, HOUR_END, 1_000);
+    let up_touch = e.create_pm_market_at(132, 100_000 * USDC, HOUR_END, 1_000);
+    // Levels 4% from the open; leverage then decides whether the check passes.
+    let (down_level, up_level) = (96 * 100_000_000u64, 104 * 100_000_000u64);
+    e.set_touch(&h, TouchDir::Down, &down_touch.market, down_level).unwrap();
+    e.set_touch(&h, TouchDir::Up, &up_touch.market, up_level).unwrap();
+    let u = e.user(1_000_000 * USDC);
+    let close_by = HOUR_END - CLOSE_LEAD as i64;
+    let liquidator = e.stranger();
+    let mut rng = Lcg(0xD35C);
+    let (mut opened, mut refused, mut liquidated) = (0u64, 0u64, 0u64);
+
+    for nonce in 0..paths {
+        e.set_price(PX);
+        let side = if rng.next().is_multiple_of(2) { Side::Up } else { Side::Down };
+        let (touch, level) = if side == Side::Up { (&down_touch, down_level) } else { (&up_touch, up_level) };
+        let lev = rng.range(20_000, 200_000) as u32; // 2x..20x
+        let margin = rng.range(USDC, 50 * USDC);
+        let t = match e.open_refunded(&u, &h, &{ *touch }, nonce, side, margin, lev, close_by) {
+            Ok(t) => t,
+            Err(err) => {
+                assert!(err.contains("LiquidationInsideLevel"), "unexpected: {err}");
+                refused += 1;
+                continue;
+            }
+        };
+        opened += 1;
+        // A random walk in ≤1% steps drifting against the position (so many paths reach the
+        // level), up to 40 steps, tried for liquidation at every step.
+        let mut px = PX as i128;
+        let mut done = false;
+        for _ in 0..40 {
+            let mv = (PX as i128) * (rng.range(0, 160) as i128 - 100) / 10_000; // −1.0% .. +0.6%
+            let step = if side == Side::Up { mv } else { -mv };
+            px = (px + step).max(1);
+            e.set_price(px as u64);
+            if e.liquidate(&liquidator, &u, &t).is_ok() {
+                liquidated += 1;
+                let touched = match side {
+                    Side::Up => px as u64 <= level,
+                    Side::Down => px as u64 >= level,
+                };
+                assert!(touched, "I2 broken: {side:?} {lev}bps liquidated at {px} with level {level}");
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            e.close(&u.kp.insecure_clone(), &u, &t).unwrap();
+        }
+    }
+    println!("I2 paths: {paths}, opened {opened}, refused {refused}, liquidated {liquidated}");
+    assert!(opened > paths / 10 && refused > paths / 10 && liquidated > paths / 50, "weak coverage");
+}
+
+/// V2.3: hour creation is one transaction (initialize_market + deposit_liquidity +
+/// init_hour_book; the devnet tx adds a ~10k CU price post) within the 1.4M CU limit.
+#[test]
+fn hour_creation_fits_one_transaction() {
+    let mut e = Env::new();
+    e.hours();
+    let c = e.creator.insecure_clone();
+    for (id, bps) in [(140u64, 5_000u16), (141, 1_500)] {
+        let start = HOUR_START + (id as i64 - 140) * 3_600;
+        e.set_time(start);
+        let (pm, init, deposit) = e.pm_market_ixs(id, 1_500 * USDC, start + 3_600, bps);
+        let book = e.init_book_ix(&c.pubkey(), start, start + 3_600, &pm.market);
+        let cu = e.send(&[cu_limit(1_400_000), init, deposit, book], &[&c]).unwrap();
+        println!("hour creation ({bps} bps): {cu} CU");
+        assert!(cu < 1_300_000, "{cu} CU leaves no room for the price post");
+    }
 }

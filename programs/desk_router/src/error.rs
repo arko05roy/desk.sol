@@ -36,4 +36,33 @@ pub enum RouterError {
     AccountMismatch,
     #[msg("Math overflow")]
     Overflow,
+    // ---- v2 (hours)
+    #[msg("Only the market creator can do this")]
+    NotMarketCreator,
+    #[msg("Hour must last 5 to 60 minutes, be live, and end with its pm-AMM market")]
+    BadHour,
+    #[msg("Sim market does not match the hour's symbol or is inactive")]
+    BadSimMarket,
+    #[msg("Sim market has no price")]
+    NoPrice,
+    #[msg("This hour's touch market is already set")]
+    TouchAlreadySet,
+    #[msg("Touch level must sit beyond the hour's open price")]
+    BadLevel,
+    #[msg("This hour stopped taking new positions")]
+    HourCutoff,
+    #[msg("Amount must be > 0 and within the per-position cap")]
+    HourAmountCap,
+    #[msg("The position would debit more than its amount")]
+    DebitExceedsAmount,
+    #[msg("Position is already paid")]
+    AlreadyPaid,
+    #[msg("Trade is not on this hour's touch market for its side")]
+    NotTouchMarket,
+    #[msg("Refunded trades must close before the hour's touch window ends")]
+    RefundWindow,
+    #[msg("Liquidation price sits inside the refund level")]
+    LiquidationInsideLevel,
+    #[msg("Refunded trades are registered in the transaction that opens them")]
+    NotJustOpened,
 }

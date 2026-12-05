@@ -6,11 +6,17 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from "./claimHour.js";
 export * from "./claimProtection.js";
 export * from "./closeEventTrade.js";
 export * from "./forceClose.js";
 export * from "./initConfig.js";
+export * from "./initHourBook.js";
 export * from "./liquidateEventTrade.js";
 export * from "./openEventTrade.js";
+export * from "./registerRefundedTrade.js";
+export * from "./setHourConfig.js";
+export * from "./setTouchMarket.js";
 export * from "./syncClosedPosition.js";
+export * from "./takeHour.js";
 export * from "./updateConfig.js";

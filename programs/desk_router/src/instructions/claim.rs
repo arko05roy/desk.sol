@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token::{self, Burn, CloseAccount, Mint, Token, TokenAccount, TransferChecked};
+use anchor_spl::token::{Mint, Token, TokenAccount};
 
 use super::{advance, ProtectionClaimed};
 use crate::{error::RouterError, pm, state::*};
@@ -55,8 +55,6 @@ pub fn handle_claim(mut ctx: Context<ClaimProtection>) -> Result<()> {
     let nonce_b = t.nonce.to_le_bytes();
     let bump = [t.bump];
     let seeds: &[&[u8]] = &[TRADE_SEED, t.user.as_ref(), &t.moment_id, &nonce_b, &bump];
-    let signer_seeds = [seeds];
-    let tp = a.token_program.key();
     let trade_ai = a.trade.to_account_info();
 
     if won && a.escrow_yes.amount > 0 {
@@ -78,69 +76,22 @@ pub fn handle_claim(mut ctx: Context<ClaimProtection>) -> Result<()> {
             seeds,
         )?;
     }
-    // claim_winnings burns the claimed tokens and closes the holder's YES/NO accounts
-    // itself (rent to the signer, i.e. this trade PDA). Only touch what is still open.
-    let live = |ai: &AccountInfo| ai.lamports() > 0 && ai.owner == &token::ID;
-    let (yes_ai, no_ai, usdc_ai) =
-        (a.escrow_yes.to_account_info(), a.escrow_no.to_account_info(), a.escrow_usdc.to_account_info());
-    let usdc_live = live(&usdc_ai);
-    if usdc_live {
-        a.escrow_usdc.reload()?;
-    }
-
-    // Burn leftover outcome tokens (worthless after resolution) so the escrows can close.
-    for (acct, ai, mint) in [(&mut a.escrow_yes, &yes_ai, &a.yes_mint), (&mut a.escrow_no, &no_ai, &a.no_mint)] {
-        if !live(ai) {
-            continue;
-        }
-        acct.reload()?;
-        if acct.amount > 0 {
-            token::burn(
-                CpiContext::new_with_signer(
-                    tp,
-                    Burn { mint: mint.to_account_info(), from: ai.clone(), authority: trade_ai.clone() },
-                    &signer_seeds,
-                ),
-                acct.amount,
-            )?;
-        }
-    }
-
-    let payout = if usdc_live { a.escrow_usdc.amount } else { 0 };
-    if payout > 0 {
-        token::transfer_checked(
-            CpiContext::new_with_signer(
-                tp,
-                TransferChecked {
-                    from: usdc_ai.clone(),
-                    mint: a.mint.to_account_info(),
-                    to: a.user_usdc.to_account_info(),
-                    authority: trade_ai.clone(),
-                },
-                &signer_seeds,
-            ),
-            payout,
-            a.mint.decimals,
-        )?;
-    }
-    for ai in [&usdc_ai, &yes_ai, &no_ai] {
-        if !live(ai) {
-            continue;
-        }
-        token::close_account(CpiContext::new_with_signer(
-            tp,
-            CloseAccount { account: ai.clone(), destination: a.user.to_account_info(), authority: trade_ai.clone() },
-            &signer_seeds,
-        ))?;
-    }
-
-    // Hand back any rent pm-AMM sent to the trade PDA, keeping it rent-exempt.
-    let keep = Rent::get()?.minimum_balance(trade_ai.data_len());
-    let extra = trade_ai.lamports().saturating_sub(keep);
-    if extra > 0 {
-        **trade_ai.try_borrow_mut_lamports()? -= extra;
-        **a.user.to_account_info().try_borrow_mut_lamports()? += extra;
-    }
+    let payout = super::escrow::pay_out_and_close(
+        &super::escrow::Escrow {
+            owner: &trade_ai,
+            usdc: &a.escrow_usdc.to_account_info(),
+            yes: &a.escrow_yes.to_account_info(),
+            no: &a.escrow_no.to_account_info(),
+            mint: &a.mint.to_account_info(),
+            mint_decimals: a.mint.decimals,
+            yes_mint: &a.yes_mint.to_account_info(),
+            no_mint: &a.no_mint.to_account_info(),
+            user_usdc: &a.user_usdc.to_account_info(),
+            user: &a.user.to_account_info(),
+            token_program: &a.token_program.to_account_info(),
+        },
+        seeds,
+    )?;
 
     a.trade.protection_payout = payout;
     emit!(ProtectionClaimed { trade: a.trade.key(), won, payout });

@@ -12,6 +12,10 @@
 //! The cap: at open, the router measures the user's USDC balance before and after both
 //! legs and refuses the trade if more than `max_loss` left the wallet. After open, the
 //! user can only receive: the sim floors the perp payout at 0 and protection only pays.
+//!
+//! v2 (PRD v2 §5.2) adds Hourly Up/Down positions (`take_hour` / `claim_hour`, escrowed the
+//! same way) and refunded trades: `open_event_trade` on an hour's touch market followed by
+//! `register_refunded_trade`, which proves "liquidated ⇒ touched ⇒ refunded" at open.
 
 pub mod error;
 pub mod instructions;
@@ -64,5 +68,38 @@ pub mod desk_router {
     /// Anyone, once the pm-AMM market is resolved.
     pub fn claim_protection(ctx: Context<ClaimProtection>) -> Result<()> {
         claim::handle_claim(ctx)
+    }
+
+    // ---- v2: hours (PRD v2 §5.2)
+
+    /// Admin. Creates or updates the HourConfig PDA.
+    pub fn set_hour_config(ctx: Context<SetHourConfig>, args: HourConfigArgs) -> Result<()> {
+        hour::handle_set_hour_config(ctx, args)
+    }
+
+    /// Market creator. One book per symbol per hour, bound to its Up/Down market.
+    pub fn init_hour_book(ctx: Context<InitHourBook>, args: InitHourBookArgs) -> Result<()> {
+        hour::handle_init_hour_book(ctx, args)
+    }
+
+    /// Market creator, once per direction: the touch market and level refunds settle on.
+    pub fn set_touch_market(ctx: Context<SetTouchMarket>, dir: TouchDir, level_e8: u64) -> Result<()> {
+        hour::handle_set_touch_market(ctx, dir, level_e8)
+    }
+
+    /// User. Up = YES, Down = NO on the hour's market, into an escrow the position owns.
+    pub fn take_hour(ctx: Context<TakeHour>, args: TakeHourArgs) -> Result<()> {
+        hour::handle_take_hour(ctx, args)
+    }
+
+    /// Anyone, once the hour's market is resolved. Pays the user.
+    pub fn claim_hour(ctx: Context<ClaimHour>) -> Result<()> {
+        hour::handle_claim_hour(ctx)
+    }
+
+    /// User, right after `open_event_trade` in the same transaction: binds the trade to an
+    /// hour's touch market and checks its liquidation price sits at or beyond the level.
+    pub fn register_refunded_trade(ctx: Context<RegisterRefundedTrade>) -> Result<()> {
+        hour::handle_register_refunded_trade(ctx)
     }
 }

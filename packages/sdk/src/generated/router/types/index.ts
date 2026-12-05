@@ -7,5 +7,10 @@
  */
 
 export * from "./configParams.js";
+export * from "./hourPositionState.js";
+export * from "./priceSource.js";
 export * from "./side.js";
+export * from "./simMarket.js";
+export * from "./simPosition.js";
+export * from "./touchDir.js";
 export * from "./tradeState.js";

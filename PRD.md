@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan v2 (always-open desk, Solana devnet)
 
 > Source of truth for brand, copy and scope: `brand.md` (repositioned 2026-12-05). This PRD turns it into a build plan **on top of what is already built**.
-> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2 (Hourly + refunded trades): **Phase V1 built** (V1.1 and V1.3 checks passed, V1.2 one-hour check running), V2–V7 not started · updated 2026-12-05.
+> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2 (Hourly + refunded trades): **Phases V1 and V2 built** (router v2 live on devnet; V1.2 one-hour check and V2.2's v1 e3 regression running), V3–V7 not started · updated 2026-12-05.
 > The v1 PRD is in git history (`git show ce28dd4:PRD.md`); its decisions still hold unless this file changes them.
 
 ---
@@ -111,7 +111,7 @@ Devnet collateral is unchanged: mUSDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUM
 
 **3.2.4 Why "liquidated ⇒ refunded" holds (I2).** The sim liquidates a long only when a relayed price ≤ `liq_price` is on-chain, and the router enforces `liq_price ≤ down_level` at open (§5.2, computed from the sim position's entry, leverage and `mm_bps`). So any liquidation implies a posted price ≤ `down_level` inside the hour, so the touch market resolves YES and the escrowed YES tokens pay `R`. (The converse, touch without liquidation, simply pays the user and keeps the trade open.) The invariant checker verifies I2 on every settled trade.
 
-**3.2.5 Window.** A refunded trade lives **within one hour**: the keeper closes it at `end_ts` (v1 `close_event_trade` / `force_close`, `window_close = end_ts`). The UI offers "Open again for next hour" on the result. Refunded trades open until `end_ts − REFUND_CUTOFF_S` (default 600, so the touch market has ≥ 300 s left, R13).
+**3.2.5 Window.** A refunded trade lives **within one hour**: the keeper closes it at `window_close = end_ts − REFUND_CLOSE_LEAD_S` (120 s; v1 `close_event_trade` / `force_close`). *Changed in V2:* closing at `end_ts` would let a post just after the hour liquidate a trade before the keeper's next tick, with no touch counted (the touch window ends at `end_ts`), breaking I2. Closing inside the window keeps every price the position can be liquidated on inside the touch window; the invariant checker flags any perp leg closed after `end_ts`. The UI offers "Open again for next hour" on the result. Refunded trades open until `end_ts − REFUND_CUTOFF_S` (default 600, so the touch market has ≥ 300 s left, R13).
 
 **3.2.6 Touch markets are created lazily.** The first refunded-trade quote for a symbol/hour/side triggers `POST /refunded/prepare` (server-signed by the market-creator key): `initialize_market(end_ts = HH+1:00, initial_price_bps = touch prior)` + `deposit_liquidity(REFUND_SEED_USD)` + writes the level into the `HourBook`. The user's build waits for it (≈ 2–5 s). Initial price = model probability of touching `d` in the remaining time (Brownian estimate from the symbol's hourly σ, floored at 1%).
 
@@ -168,14 +168,15 @@ No code change planned. market-sync initialises `GOLD`, `SILVER`, `WTIOIL`, `COP
 New accounts:
 - `HourBook` PDA `["hour", symbol, hour_start_ts]`: `symbol, hour_start, end_ts, open_e8, open_slot, updown_market, down_level_e8, up_level_e8, touch_down_market (default = none), touch_up_market, session_flags (closed, reopen, busy), bump`. Written only by `Config.market_creator`.
 - `HourPosition` PDA `["hpos", user, hour_book, nonce]`: `user, hour_book, side, amount, tokens, debit, payout, state, opened_at, settled_at, bump`. Owns YES/NO escrow ATAs.
-- `Config` gains `hourly_cutoff_s: u32`, `refund_cutoff_s: u32`, `max_hour_amount: u64`.
+- ~~`Config` gains …~~ **Built as a separate `HourConfig` PDA** `["hour_config"]` (`hourly_cutoff_s`, `refund_cutoff_s`, `refund_close_lead_s`, `max_hour_amount`), so the deployed v1 `Config` keeps its size. `set_hour_config` (admin) creates or updates it.
+- `RefundLink` PDA `["refund", trade]`: `trade, hour_book, level_e8, liq_price_e8`. Exists only if the refund-level check passed when the trade opened, so "this trade is refunded" is an on-chain fact.
 
 New instructions:
 - `init_hour_book(args)` — market_creator only; checks `updown_market.authority == market_creator`, `end_ts == hour_start + 3600`, mint.
 - `set_touch_market(dir, market, level_e8)` — market_creator only, once per direction, `market.end_ts == end_ts`.
 - `take_hour(nonce, side, amount, min_out)` — `now < end_ts − hourly_cutoff_s`, `amount ≤ max_hour_amount`; CPI pm-AMM `swap(usdcToYes | usdcToNo)` into escrow; balance check `debit ≤ amount`; emit `HourTaken`.
 - `claim_hour()` — permissionless after resolution; CPI `claim_winnings`, forward all to user, close escrows; emit `HourPaid{payout}`.
-- `open_refunded_trade(args)` — wraps v1 `open_event_trade` with: `pm_market == hour_book.touch_{dir}_market`, `window_close == hour_book.end_ts`, `now < end_ts − refund_cutoff_s`, and the **refund-level check**: from the sim position just opened (entry `E`, leverage, `mm_bps`), compute `liq = E × (1 − 1/L + mm)` (long) / `E × (1 + 1/L − mm)` (short) with checked integer math, require `liq ≤ down_level` (long) / `liq ≥ up_level` (short). Moment ID = `{SYMBOL}-{YYYYMMDDHH}`.
+- **Built differently:** v1 `open_event_trade` is unchanged; a refunded trade is `open_event_trade` (on the touch market) **followed in the same transaction by `register_refunded_trade`**, which checks the conditions below, writes the `RefundLink`, and reverts the open if anything fails. The level check runs the **sim's own math and rounding**: one price unit beyond the level the position must not be liquidatable (liquidation is monotone in price). The closed-form `liq = E × (1 − 1/L + mm)` is off by the sim's floor rounding and would accept a level exactly at the textbook liquidation price, which the sim liquidates a hair inside. Original plan: `open_refunded_trade(args)` — wraps v1 `open_event_trade` with: `pm_market == hour_book.touch_{dir}_market`, `window_close == hour_book.end_ts`, `now < end_ts − refund_cutoff_s`, and the **refund-level check**: from the sim position just opened (entry `E`, leverage, `mm_bps`), compute `liq = E × (1 − 1/L + mm)` (long) / `E × (1 + 1/L − mm)` (short) with checked integer math, require `liq ≤ down_level` (long) / `liq ≥ up_level` (short). Moment ID = `{SYMBOL}-{YYYYMMDDHH}`.
 - v1 instructions unchanged; keeper `close_event_trade` at `end_ts` serves refunded trades.
 
 Security: same rules as v1 (checked math, pinned program IDs, no arbitrary CPI, router holds nothing after return). **LiteSVM tests**: cutoff enforced; take/claim roundtrip; refund-level check rejects a leverage whose liquidation price is inside the level; I2 property test (random price paths through the sim: every liquidation coincides with a posted price beyond the level).
@@ -263,9 +264,9 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 - **V1.3** ✅ session model in `packages/shared/src/sessions.ts` (`hourSession`, `offHoursBoundBps`; ET helpers moved there and fixed for DST-change Sundays). An hour is REOPEN if a reopen falls in [start, end] (boundaries included, since a snap on a boundary moves that reference price), CLOSED if internal at any moment, else OPEN. Tests use the real Phoenix calendars; reopen instants match Phoenix's `nextMarketTransitionUtc`. **Check:** unit tests for Fri 19:59/20:01 ET, Sun reopen, daily commodity break, a US holiday.
 
 ### Phase V2: Router v2
-- **V2.1** `HourBook`, `HourPosition`, `take_hour`, `claim_hour`, `init_hour_book`, `set_touch_market`, `open_refunded_trade` (§5.2). **Check (LiteSVM with the devnet pm-AMM dump):** cutoff; take/claim roundtrip pays exactly tokens × $1; refund-level check; I2 property test over 1,000 random paths; v1 tests still 7/7.
-- **V2.2** upgrade on devnet (same ID), Config gains the new fields, regenerate Codama clients. **Check:** `scripts/router-bootstrap.ts` verifies on-chain values; v1 `e3-cycle.ts` still passes.
-- **V2.3** tx sizes (§5.4). **Check:** `take_hour` and `open_refunded_trade` each fit one tx; record in `docs/tx-size.md`.
+- **V2.1** ✅ `HourConfig`, `HourBook`, `HourPosition`, `RefundLink`, `set_hour_config`, `init_hour_book`, `set_touch_market`, `take_hour`, `claim_hour`, `register_refunded_trade` (§5.2). Passed 2026-12-05: LiteSVM 14/14 (v1 7/7 + 7 new); I2 over 1,000 random paths: 727 opened, 273 refused, 313 liquidated, every liquidation at or beyond its level; plus a 13k-case unit grid. **Check (LiteSVM with the devnet pm-AMM dump):** cutoff; take/claim roundtrip pays exactly tokens × $1; refund-level check; I2 property test over 1,000 random paths; v1 tests still 7/7.
+- **V2.2** ✅ upgraded on devnet 2026-12-05 (same ID; program extended by 172,416 B to 495 KB), `HourConfig` `43NB8oPd…` set by `router-bootstrap.ts` (CHECK PASSED), Codama clients regenerated, v2 builders in `@desk/sdk` (`hours.ts`). **Check:** `scripts/router-bootstrap.ts` verifies on-chain values; v1 `e3-cycle.ts` still passes.
+- **V2.3** ✅ tx sizes, see `docs/tx-size.md`: `take_hour` 872 B, refunded open 947 B with the per-symbol ALT, hour creation 1,066 B and ≤ 843k CU in one tx. **Check:** `take_hour` and `open_refunded_trade` each fit one tx; record in `docs/tx-size.md`.
 
 ### Phase V3: Hour workers
 - **V3.1** hour-creator. **Check:** 3 symbols × 6 consecutive hours created within 60 s of HH:00, open price = the post in the same tx.
