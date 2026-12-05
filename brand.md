@@ -1,21 +1,28 @@
 # desk.sol: Brand & Vision
 
-> **Trade the moment. Know your max loss before you click.**
+> **US stocks, gold and oil, every hour of the week. If you get liquidated, you get refunded.**
 
 This is the source of truth for desk.sol. The pitch, the deck, the PRD, the landing page and all product copy start here. If something here conflicts with a later doc, this wins until this file is updated.
 
-Last updated: 2026-12-03
+Last updated: 2026-12-05 (repositioned from "event trades with a max loss" to "always-open desk with refunded leverage"; see section 18)
 
 ---
 
 ## 0. TL;DR
 
-- **What:** desk.sol is a consumer trading app for **stock moments**: earnings reports, IPO and listing days, and later macro events. You pick a moment, pick a side, and pick your maximum loss. You can't be liquidated, and the trade settles itself after the event.
-- **Who:** retail traders **outside the US** who trade US stocks around big moments but can't buy US options. First audience: **Asia's US-stock night traders** (Korea, Southeast Asia, India).
-- **Why now:** stock perps moved on-chain in 2026. Solana now has stock perps (Phoenix) and a market maker built for short-lived outcome markets (the pm-AMM). Nobody has turned them into a product for normal people.
-- **How it works:** each **event trade** is an isolated-margin perp on Phoenix sized to survive the event, plus a protection token on the pm-AMM that pays out on a hard gap. Both are bought in one transaction from one wallet. The user sees three things: **Up, Down, and Max loss.**
-- **Business:** a builder fee on every perp we route, plus a 1% creator fee on every event market we open.
-- **One line for investors:** *Robinhood gave America the option. desk.sol gives it to everyone else, with the max loss on the button.*
+- **What:** desk.sol is a consumer trading app on Solana for **US stocks, gold, oil and FX**, open **every hour of the week, weekends included**. It does two things:
+  1. **Hourly:** pick Up or Down on NVDA, SK Hynix, gold, oil or USDJPY for the current hour. It settles itself at the end of the hour.
+  2. **Refunded trades:** go up or down with leverage on any Phoenix market. If a wick liquidates you, a **refund** pays you back.
+- **Who:** retail traders **outside the US** who trade US stocks and commodities at night and on weekends. First audience: **Asia's US-stock night traders** (Korea, Southeast Asia, India).
+- **Why now:**
+  - Fast up/down markets are about **74% of crypto prediction-market volume**, and none exist on stocks or commodities on Solana.
+  - Retail traders lost **$344M** to forced liquidations on Hyperliquid's ten biggest markets.
+  - Phoenix now publishes stock and commodity prices **24/7**, and the pm-AMM was built for short-lived markets.
+- **How it works:** one **pm-AMM liquidity vault** and **Phoenix's 24/7 mark prices** power both halves:
+  - Hourly markets are pm-AMM outcome markets that settle on the Phoenix mark at the end of the hour.
+  - A refunded trade is an isolated-margin Phoenix perp plus a pm-AMM outcome token that pays if price touches the liquidation level, settled on the same mark. Both legs go in one transaction.
+- **Business:** a builder fee on every perp we route, plus a 1% creator fee on every market we open (hourly markets and refunds).
+- **One line for investors:** *Hyperliquid liquidates you. desk.sol refunds you. And it's open on Sunday.*
 
 ---
 
@@ -23,10 +30,10 @@ Last updated: 2026-12-03
 
 **desk.sol**
 
-- **"Desk"** is a trading desk: the place professionals sit when the market moves. We give that seat to everyone.
+- **"Desk"** is a trading desk: the place professionals sit when the market moves. Ours never closes.
 - **".sol"** says where it lives: Solana. It's a native on-chain product, not a crypto feature added to a broker.
 - **Spelling:** always lowercase **desk.sol**, including at the start of a sentence. Never "Desk.sol", "DESK.SOL" or "DeskSol".
-- **Short form:** "desk" is fine in casual copy ("open desk", "on desk this week"). Never shorten it to "the Desk".
+- **Short form:** "desk" is fine in casual copy ("open desk", "on desk tonight"). Never shorten it to "the Desk".
 - **Domain/handle direction:** desk.sol (SNS name), plus a matching web domain and X handle. Ownership is not verified yet; secure them before the name is announced.
 
 ---
@@ -34,57 +41,56 @@ Last updated: 2026-12-03
 ## 2. Vision, mission, belief
 
 ### Vision
-**A world where anyone, anywhere, can trade the moments that move markets, with the downside they chose and nothing worse.**
+**A desk that never closes: anyone, anywhere, can trade the world's biggest companies and commodities at any hour, and being right always pays.**
 
 ### Mission
-**Give the rest of the world the defined-risk trade that US retail takes for granted, and make it as simple as picking a side.**
+**Give the rest of the world an always-open way to trade US stocks and commodities, where a wick can't take your money without paying some of it back.**
 
 ### What we believe
-1. **Being right should pay.** The worst outcome in trading isn't being wrong. It's being right and still losing because a wick liquidated you first. We build so that doesn't happen.
-2. **Risk should be a number you pick, not math you do.** Leverage sliders, maintenance margin and funding rates are the exchange's job. The user's job is to pick a side and a max loss.
-3. **Moments, not markets.** People don't wake up wanting "exposure to ORCL." They wake up thinking "Oracle reports tonight." We organize the product around events, not tickers.
-4. **Access is the product.** 905 million options contracts traded on Robinhood in one quarter, and most of the world can't buy one. Closing that gap is the whole point.
-5. **On-chain because it has to be.** We combine two venues into one position in one transaction, from the user's own wallet. No broker can do that, and no broker is allowed to sell it to our users. Solana isn't decoration.
+1. **Being right should pay.** The worst outcome in trading is being right and still losing because a wick liquidated you first. When that happens on desk.sol, you get refunded.
+2. **Markets don't sleep anymore, so neither does the desk.** People in Seoul and Bengaluru trade at night and on weekends. Wall Street's opening hours shouldn't decide when they can trade.
+3. **Short and simple beats complex.** An hour, a side, an amount. Leverage sliders, maintenance margin and funding rates are the exchange's job.
+4. **Prices, not opinions, settle trades.** Every market settles on a published price at a published time. Nobody votes on the result. (Polymarket had more than 1,150 disputed markets in 2026.)
+5. **On-chain because it has to be.** We combine a perp venue and an outcome market into one position in one transaction, from the user's own wallet, at 3 a.m. on a Sunday. No broker can do that, and no broker is allowed to sell it to our users.
 
 ---
 
 ## 3. The problem
 
 ### The story (use this in every pitch)
-It's 2 a.m. in Seoul. Nvidia reports in ten minutes. You've followed the company for months, and you know which way this is going.
+It's Saturday night in Seoul. Nvidia has been all over the news all day, and Wall Street won't open for another 36 hours.
 
 Your choices:
-- **A 3× leveraged ETF**, which slowly loses value even when you're right.
-- **A stock perp at 20×**, where one wick wipes you out before the real move arrives.
-- **A US option**, which you're not allowed to buy.
+- **Wait until Monday,** and watch the move happen without you.
+- **A stock perp at 10×** on a weekend order book with almost nobody in it. One thin-market wick and you're liquidated.
+- **A crypto prediction market,** which only has Bitcoin and sports.
 
-So you take the perp. Nvidia beats. The stock spikes down for ninety seconds, then rips higher. Your position was liquidated in the dip.
+So you take the perp. Nvidia dips 4% for two minutes on a quiet book, and you're liquidated. By Monday it's up 3%.
 
-**You were right, and you still lost.**
+**You were right, and you still lost. And it was the only way to trade at all.**
 
 ### The three pains
 
-**Pain 1: no access to the right instrument.**
-- US retail trades earnings through options. Robinhood's options revenue was **$399M in Q3 2026 (+31% YoY)** on a record **905M contracts**. [Robinhood Q3 2026](https://investors.robinhood.com/news-releases/news-release-details/robinhood-reports-third-quarter-2026-results)
-- Retail is about **58% of SPX same-day-expiry options volume** (Cboe Q3 2026 earnings call). [transcript](https://www.tradingkey.com/news/transcripts/262261476-)
-- Indian residents can't trade US options or futures through the official LRS route. [comparison](https://investingintheweb.com/brokers/best-apps-invest-us-stocks-india/)
-- Korean retail holds about **$194B of US stocks**, concentrated in **3× leveraged chip ETFs** that took heavy losses in 2026. [Korea Times](https://www.koreatimes.co.kr/economy/20260804/korean-investors-flock-to-leveraged-us-etfs-take-another-hit), [Korea Herald](https://mbiz.heraldcorp.com/article/10919004)
+**Pain 1: the desk is closed when they're awake.**
+- Asian retail trades US stocks at night and on weekends, but US markets are open 6.5 hours a day, 5 days a week.
+- Stock perps on Hyperliquid keep only **13% of their weekday activity on weekends** (Dune, Jul 2026). [Dune](https://dune.com/blog/digital-asset-brief-5)
+- Korean retail holds about **$194B of US stocks**, concentrated in **3× leveraged chip ETFs** that trade only in US hours. [Korea Times](https://www.koreatimes.co.kr/economy/20260804/korean-investors-flock-to-leveraged-us-etfs-take-another-hit)
 
-**Pain 2: the crypto alternative liquidates you.**
-- Stock perps on crypto exchanges went from about **$15B to about $250B a month** (April to July 2026). [Crypto Briefing](https://cryptobriefing.com/cex-stock-perpetual-volume-surges-2026/)
-- On **17 Oct 2026**, chip-stock perps on Hyperliquid fell **6% on a Saturday night** while the reference price fell **1.5%**, and **$43.8M** of positions were force-closed in **ten minutes**. [Bitquery](https://bitquery.io/investigations/hyperliquid-stock-perps-saturday-crash)
-- At 20× leverage, a 5% move against you wipes out the margin, and an ordinary earnings move is bigger than that. [guide](https://hyperliquidguide.com/guides/trading/hyperliquid-stock-perps-weekend-gaps)
-- When a pre-IPO market converts to the listed stock, venues warn of "a step change in mark price" that can trigger liquidations. [Hyperliquid guide](https://hyperliquidguide.com/ecosystem/anthropic-ant-perp-pricing)
+**Pain 2: the 24/7 alternative liquidates you.**
+- Forced liquidations cost front-end retail traders **$344M** on Hyperliquid's ten biggest markets (Mar 2025 to Jun 2026). [Jia, Moallemi et al., AFT 2026](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.AFT.2026.36)
+- About **400,000 wallets** on Hyperliquid consumer apps lost about **$280M**. Typical deposits are $30–60, and only **about 1 in 7** new traders is still trading after three months. [Hyperdash via KuCoin](https://www.kucoin.com/blog/hyperliquid-retail-traders-280-million-losses)
+- On **17 Oct 2026**, chip-stock perps on Hyperliquid fell **6% on a Saturday night** while the reference price fell **1.5%**, and **$43.8M** was force-closed in **ten minutes**. [Bitquery](https://bitquery.io/investigations/hyperliquid-stock-perps-saturday-crash)
+- No venue refunds a liquidation today. Synthetix tested "wick insurance" in a trading competition only. [Synthetix](https://blog.synthetix.io/wick-insurance/)
 
-**Pain 3: everything is split.**
-- Perps live in one place, prediction markets in another, tokenized stocks in a third.
-- When Anthropic listed, it appeared on Solana as tokenized stock from **four issuers with four rule sets** (Backpack, Ondo, xStocks, Securitize).
-- Venues price the same company differently because their settlement rules differ. [Talos](https://www.talos.com/insights/countdown-to-ant-what-the-pre-ipo-perps-markets-say-about-anthropics-ipo)
+**Pain 3: fast markets exist, just not for stocks.**
+- 5- and 15-minute up/down markets are about **74% of crypto prediction-market volume**, about $70M a day across Polymarket and Kalshi. [Messari](https://messari.io/report/a-game-of-volatility), [Dune](https://dune.com/blog/polymarket-fast-markets)
+- They're almost all on crypto. Polymarket added 15-minute gold on 29 Oct 2026, has only daily markets on stocks, and doesn't run on Solana. [Fortune](https://fortune.com/2026/10/29/polymarket-now-lets-you-bet-on-golds-price-going-up-or-down-in-the-next-15-minutes/)
+- On Solana there is no fast market on any stock, commodity or currency.
 
 ### The user's words
 > "I was right about Nvidia and still got liquidated."
-> "I just want to bet on the earnings, not manage margin at 2 a.m."
-> "Why can Americans buy a $50 call and I can't?"
+> "Why can't I trade Nvidia on Saturday?"
+> "I just want up or down for the next hour, not margin math at 2 a.m."
 
 *(These are representative quotes for copy. Replace them with real user quotes as soon as interviews exist.)*
 
@@ -92,62 +98,82 @@ So you take the perp. Nvidia beats. The stock spikes down for ninety seconds, th
 
 ## 4. The product
 
-### The one object: the event trade
-An **event trade** is a position on one stock moment with:
-- **a side:** Up or Down;
-- **a max loss:** picked by the user, guaranteed by construction;
-- **a window:** it opens before the event and settles itself after.
+### Two halves, one engine
 
-**What the user sees:**
+| | **Hourly** | **Refunded trades** |
+|---|---|---|
+| What it is | Up or Down on one asset for the current hour | Up or Down with leverage on any Phoenix market, with a refund if you're liquidated |
+| The user picks | Asset, side, amount | Asset, side, amount, leverage (preset: 2×, 5×, 10×) |
+| Ends | At the end of the hour, automatically | When you close it, or at liquidation (refund pays) |
+| What you can lose | The amount you put in | Your margin, minus the refund if liquidated |
+| Underneath | A pm-AMM outcome market that settles on the Phoenix mark at the end of the hour | An isolated-margin Phoenix perp + a pm-AMM outcome token that pays if price touches the liquidation level, on the same mark |
+| Why it exists | The daily habit: something to trade every hour | The order flow: leverage people can trust |
+
+**The shared engine:**
+- **One pm-AMM liquidity vault** quotes every hourly market and every refund. It uses the dynamic pm-AMM, which reduces liquidity as each market nears its end.
+- **Phoenix's 24/7 mark prices**, posted on-chain by our price relay, settle both.
+- **Hourly-market fees fund the vault that backs refunds,** and refunds keep leveraged traders on desk.sol, so each half feeds the other.
+
+### What the user sees
+
+**Hourly:**
 ```
-Oracle reports Thursday · after the close
-Expected move: ±8%
+NVDA · this hour · closes 03:00
+Now: $142.18
 
-   ↑ Up          ↓ Down
+   ↑ Up  0.52        ↓ Down  0.48
 
-Max loss:  $50
-If you're right:  up to $X
+Amount:  $20
+If you're right:  $38.46
 
-No liquidation. Closes itself after the event.
-[ Take the trade ]
+Settles on the Phoenix price at 03:00.
+[ Take Up ]
 ```
 
-**What's underneath (never shown by default):**
-- an **isolated-margin perp on Phoenix**, sized so the expected event move can't liquidate it; and
-- a **protection token on the pm-AMM** that pays out if the stock gaps hard against the user.
-- **Max loss = isolated margin + protection cost**, shown and fixed before signing.
-- Both legs go in **one Solana transaction** from the user's own wallet.
+**Refunded trade:**
+```
+Gold · Up · 5×
+Amount:  $100
+
+Refund if liquidated:  $60   (refund cost $3)
+Liquidation price:  $2,431
+
+[ Open with refund ]
+```
+
+### Earnings, Fed days and listings
+There is no separate event product. Big moments are **busier hours on the same calendar**: Nvidia's earnings hour is NVDA's hourly market at 16:00 ET that day, marked **Earnings** on the timeline, with a wider expected move.
 
 ### The loop (the product is this loop, nothing else)
 ```
- 1. THIS WEEK'S MOMENTS  →  2. TAKE AN EVENT TRADE  →  3. WATCH IT LIVE
-          ↑                                                    ↓
- 5. RESULT + NEXT MOMENT  ←───────  4. AUTO-SETTLE  ←──────────┘
+ 1. THIS HOUR  →  2. TAKE A SIDE  →  3. WATCH IT LIVE
+       ↑                                      ↓
+ 5. RESULT + NEXT HOUR  ←───  4. AUTO-SETTLE ←┘
 ```
-1. **This week's moments:** the home screen is a calendar of upcoming events (Oracle Thursday, Micron Tuesday…), each with its expected move.
-2. **Take an event trade:** Up or Down, max loss, one signature.
-3. **Watch it live:** one screen for the moment results come out: price, your P&L, the reveal.
-4. **Auto-settle:** the perp closes when the event window ends, the protection token resolves, and money lands in your wallet.
-5. **Result and the next moment:** a shareable result card, then "Micron reports Tuesday." Back to 1.
+1. **This hour:** the home screen is a **timeline** of the hours ahead: NVDA, gold, oil, USDJPY, SK Hynix. Busy hours (earnings, Fed, jobs reports) are marked.
+2. **Take a side:** Hourly (one tap), or a refunded trade.
+3. **Watch it live:** price, your P&L and the countdown on one screen.
+4. **Auto-settle:** the hour ends and money lands in your wallet. If a refunded trade is liquidated, the refund lands too.
+5. **Result and the next hour:** a shareable result card, then "Gold, next hour." Back to 1.
 
 **Rule:** a feature that isn't part of this loop doesn't ship in v1.
 
 ### In and out for v1
 | In | Out (later, or never) |
 |---|---|
-| Earnings events for about 10 large US stocks (start with Phoenix's isolated-margin names: NVDA, AAPL, then others as available) | A raw perp trading screen, leverage slider |
-| One trade type: side + max loss | A separate pre-IPO tab (returns as an event type) |
-| Auto-close after the event window | Copy trading, social feed, leaderboards |
-| Live event screen | Aggregating several venues |
-| Result card + next-moment nudge | B2B protection API (phase 3) |
-| Published resolution rule for every market | Building our own exchange |
+| Hourly markets on 5–8 assets (NVDA, SK Hynix, gold, oil, USDJPY first), 24/7 | Windows shorter than 15 minutes (stocks barely move in 5) |
+| Refunded trades on the same assets, three leverage presets | A raw perp screen or free leverage slider |
+| Earnings and macro hours marked on the timeline | A separate event-trade product |
+| Live screen + result card + next-hour nudge | Copy trading, social feed, leaderboards |
+| Published settlement rule for every market | Parlays across hours and assets (phase 2) |
+| One pm-AMM vault for both halves | Building our own exchange |
 
 ### Product principles
-1. **Three inputs, max.** Moment, side, max loss. Anything more is a bug.
-2. **The worst case is always visible.** The max-loss number is on the button and on every screen where money is at risk.
-3. **No position to babysit.** Every trade has an end. Nothing stays open overnight by accident.
-4. **The calendar is the home screen.** We sell moments, not tickers.
-5. **Rules before the event.** Every market's resolution rule and data source are published before trading opens. Nothing is decided after the fact.
+1. **Three inputs for Hourly, four for refunded trades.** Anything more is a bug.
+2. **The refund is always visible.** The refund amount and its cost are on the button before signing, every time.
+3. **Every hour has an end.** Hourly markets close themselves. Nothing stays open by accident.
+4. **The timeline is the home screen.** We sell hours, not tickers.
+5. **Rules before the hour.** Every market's settlement price source and time are published before trading opens. Nothing is decided after the fact.
 6. **Self-custody by default.** Users trade from their own wallet. We never hold user funds.
 
 ---
@@ -155,34 +181,34 @@ No liquidation. Closes itself after the event.
 ## 5. Who it's for
 
 ### Beachhead: Asia's US-stock night traders
-- US market hours are their evening and night.
-- They already trade Nvidia, Micron, SK Hynix, Tesla, and they already use leverage.
+- US market hours are their evening and night, and they're awake when Wall Street is closed.
+- They already trade Nvidia, Micron, SK Hynix, gold and oil, and they already use leverage.
 - They're the most-burned and least-served traders in the market.
 
 ### Personas
 
 **Ji-ho, 29, Seoul. The night trader.**
-- Software engineer who checks US pre-market at 10 p.m.
+- Software engineer who checks US pre-market at 10 p.m. and crypto on weekends.
 - Holds 3× chip ETFs and has been burned twice this year.
-- Has a crypto wallet and has tried stock perps once, liquidated on a wick.
-- **Wants:** "Let me bet on Nvidia's earnings without waking up to zero."
-- **desk.sol for Ji-ho:** "Nvidia up, max loss ₩70,000." (Show local currency in the UI; settlement is in USDC.)
+- Tried stock perps once and was liquidated on a weekend wick.
+- **Wants:** "Let me trade Nvidia on Saturday without waking up to zero."
+- **desk.sol for Ji-ho:** "SK Hynix up, this hour, ₩30,000." And when he wants leverage, the refund toggle. (Show local currency in the UI; settlement is in USDC.)
 
 **Arjun, 26, Bengaluru. The locked-out investor.**
-- Invests in US stocks through an LRS app and follows Big Tech closely.
-- Can't buy US options. Sees US friends post option wins on earnings night.
-- **Wants:** "The same $50 earnings call everyone in the US gets."
-- **desk.sol for Arjun:** the defined-risk trade he's not allowed to buy anywhere else.
+- Invests in US stocks through an overseas-remittance (LRS) app and follows Big Tech closely.
+- Can't buy US options or trade at night. Sees US friends trade earnings night.
+- **Wants:** "A simple way to trade the move, at my hours."
+- **desk.sol for Arjun:** Hourly. One side, one amount, settled in an hour. *(Check India rules before targeting; see open questions.)*
 
 **Linh, 31, Ho Chi Minh City. The crypto-native.**
 - Trades perps on centralized exchanges and Hyperliquid and knows the tools.
-- Got caught in a stock-perp weekend crash.
-- **Wants:** leverage on stock events without liquidation risk.
-- **desk.sol for Linh:** the event trade as a cleaner alternative to raw perps around events.
+- Got caught in the 17 Oct stock-perp weekend crash.
+- **Wants:** leverage on stocks and gold without losing everything to one wick.
+- **desk.sol for Linh:** refunded trades on gold and NVDA, plus Hourly as the quick daily trade.
 
 ### Not for (v1)
 - US, UK and Canadian residents (blocked; Phoenix already geo-blocks them).
-- Professional market makers.
+- Professional market makers (except as vault liquidity providers, later).
 - People looking for passive long-term investing.
 
 ---
@@ -190,76 +216,75 @@ No liquidation. Closes itself after the event.
 ## 6. Positioning
 
 ### Positioning statement
-**For** retail traders outside the US who trade US stocks around big moments,
-**desk.sol is** the event-trading app
-**that** lets you pick a side and a guaranteed max loss on any earnings or listing,
-**unlike** leveraged ETFs that decay, stock perps that liquidate, or US options you can't buy,
-**because** desk.sol combines a Solana perp and an outcome token into one defined-risk trade.
+**For** retail traders outside the US who trade US stocks and commodities at night and on weekends,
+**desk.sol is** the always-open trading desk
+**that** lets you trade any hour of the week and refunds you if a wick liquidates you,
+**unlike** leveraged ETFs that only trade in US hours, stock perps that liquidate on thin weekend books, or prediction markets that only cover crypto and sports,
+**because** desk.sol runs hourly markets and refunded perps on one pm-AMM vault and Phoenix's 24/7 prices.
 
 ### Category
-We **create** the category: **event trading**. We are not "a perps DEX", "a prediction market" or "an options protocol". Those are our plumbing.
+**The always-open desk.** We are not "a perps DEX" or "a prediction market". Those are our plumbing.
 
 ### Our comparison
-**"Options, for everyone else."** We use the comparison with options to explain what we are, but we **never call the product an option**. It's an **event trade**. (This keeps the meaning clear without making a regulatory claim.)
+**"Hyperliquid liquidates you. desk.sol refunds you."** For Hourly: **"Polymarket's fast markets, for stocks and gold, on Solana."** We use these comparisons to explain what we are. We never call the product a bet, an option or insurance.
 
 ### Competitive map
 | Alternative | What it is | Why desk.sol wins |
 |---|---|---|
-| **3× leveraged ETFs** | Daily-leveraged products | Lose value over time; no defined event window; no capped payoff |
-| **Hyperliquid stock perps (trade.xyz)** | About $4B a day, 122 markets | Plain leverage that liquidates; not on Solana; no capped-loss product |
-| **Binance / centralized exchanges** | Custodial perps, pre-IPO perps | Custodial, account-based, liquidate, no event product |
-| **Kalshi / Polymarket earnings markets** | Yes/no "beat?" contracts | US-focused, separate from any position, no leverage on the stock |
-| **Tokenized stocks (xStocks, Ondo, Backpack)** | Spot stock tokens | No leverage, no event product, split across issuers |
-| **On-chain options protocols** | Calls and puts for experts | Built for experts; none won at Colosseum. We're consumer-first. |
-| **Phoenix's own app** (announced) | Phoenix's frontend | A partner: we send them event-driven volume they don't acquire themselves |
+| **3× leveraged ETFs** | Daily-leveraged products | US hours only; decay over time |
+| **Hyperliquid stock perps (trade.xyz)** | About $4B a day, 120+ markets | Liquidates with no refund; weekend books are thin; not on Solana |
+| **Polymarket / Kalshi fast markets** | 5- and 15-minute crypto up/down; 15-minute gold since Oct 2026 | Almost all crypto; daily-only on stocks; not on Solana; Kalshi is US-only |
+| **World (world.xyz)** | Solana prediction market, Chainlink-settled; stocks and commodities on its roadmap | No perps, no refunds; we're live on stocks and commodities hourly now |
+| **Binance / centralized exchanges** | Custodial perps | Custodial, account-based, no refunds |
+| **Tokenized stocks (xStocks, Ondo, Backpack)** | Spot stock tokens | No leverage, no hourly product, thin weekends |
+| **Phoenix's own app** (announced 17 Nov) | Phoenix's frontend | A partner: we send it refunded-trade volume and give its weekend prices a use |
 
 ### What we are / what we are not
 | We are | We are not |
 |---|---|
-| An event-trading app | A perps exchange |
-| A defined-risk product | A leverage casino |
-| Built around moments | Built around tickers |
+| An always-open trading desk | A perps exchange |
+| Leverage with a refund | A leverage casino |
+| Built around the hour | Built around tickers |
+| Settled by published prices | Settled by votes |
 | Self-custodial | A broker holding your money |
-| On Solana because we have to be | "X but on-chain" |
 
 ---
 
 ## 7. Messaging
 
 ### Tagline (primary)
-**Trade the moment. Know your max loss before you click.**
+**Every hour of the week. Refunded if you're liquidated.**
 
 ### Tagline options (for testing)
-- **Be right. Get paid. That's it.**
-- **Your max loss is on the button.**
-- **Earnings night, without the liquidation.**
-- **Pick a side. Pick your risk. Watch it land.**
+- **Open on Sunday.**
+- **Get liquidated, get refunded.**
+- **Up or down, this hour.**
+- **The desk that never closes.**
 
 ### Elevator pitches
-- **5 seconds:** "Defined-risk earnings trades for people who can't buy US options."
-- **15 seconds:** "Pick a company's earnings, pick up or down, pick your max loss. No liquidation, no margin math. It settles itself after the event, on Solana."
-- **30 seconds:** "Americans trade earnings with options; Robinhood made $399M from options last quarter. Everyone else gets leveraged ETFs that decay or perps that liquidate on a wick. desk.sol turns every earnings report into one simple trade: a side and a max loss. Underneath, it's a Phoenix perp plus pm-AMM protection in a single Solana transaction."
+- **5 seconds:** "US stocks, gold and oil on Solana, every hour of the week, and a refund if you're liquidated."
+- **15 seconds:** "Pick Nvidia, gold or oil, pick up or down for the hour, done. Want leverage? Every trade comes with a refund if a wick liquidates you. Open on weekends, on Solana."
+- **30 seconds:** "Fast up/down markets are three-quarters of crypto prediction volume, but nobody offers them on stocks or gold on Solana. And retail traders lost $344M to forced liquidations on Hyperliquid. desk.sol does both: hourly markets on stocks, gold and oil, open all week, plus leveraged trades that refund you if you're liquidated. One pm-AMM vault and Phoenix's 24/7 prices power both."
 
 ### Message pillars
-1. **Be right, get paid.** No wick-outs. If your call is right, the trade shows it.
-2. **Your risk is a number.** You pick the max loss. It's guaranteed and always visible.
-3. **Moments, not markets.** A calendar of what's moving this week, not a wall of tickers.
-4. **Yours, on-chain.** Your wallet, your funds, rules published before every event.
+1. **Always open.** Every hour, every day, including Saturday and Sunday.
+2. **Refunded leverage.** If a wick takes you out, part of your money comes back. The refund is on the button.
+3. **Prices settle everything.** A published price at a published time. No votes, no disputes.
+4. **Yours, on-chain.** Your wallet, your funds, rules published before every hour.
 
 ### Proof points (cite in the deck)
-- Robinhood options revenue: $399M in Q3 2026, +31% YoY, 905M contracts.
-- Stock perps on crypto exchanges: about $15B → about $250B a month (April–July 2026).
-- Hyperliquid stock and other third-party markets: about 40% of its volume; trade.xyz about $4B a day.
-- $43.8M force-closed in 10 minutes on a weekend gap (17 Oct 2026).
+- Fast markets: about 74% of crypto prediction-market volume; about $70M a day (Messari, Dune, 2026).
+- Retail liquidation losses: $344M on Hyperliquid's ten biggest markets (AFT 2026); about 400k app wallets down about $280M (Hyperdash).
+- Weekend gap: Hyperliquid stock perps keep 13% of weekday activity on weekends (Dune, Jul 2026); $43.8M force-closed in 10 minutes on 17 Oct 2026.
 - Korean retail: about $194B in US stocks, concentrated in 3× chip ETFs.
-- Hyperliquid third-party apps: about 40% of daily users; Phantom earned $20–25M in builder fees.
+- Wallet distribution: Phantom earned $25M+ in Hyperliquid builder fees (Oct 2026).
 
 ---
 
 ## 8. Voice & tone
 
 ### Voice
-**A calm, sharp trader friend.** Someone who's been through earnings night a hundred times, explains it in one sentence, and never hypes.
+**A calm, sharp trader friend.** Someone who's traded at every hour of the night, explains it in one sentence, and never hypes.
 
 | We are | We are not |
 |---|---|
@@ -270,28 +295,32 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 | Confident | Bro-y, casino-coded |
 
 ### Rules
-- **Lead with the moment, then the number.** "Oracle reports Thursday. Max loss $50."
-- **Say "max loss", not "risk" or "margin".**
-- **Never say "guaranteed profit"**, "free money", "can't lose" or anything like it. Only the *loss* is guaranteed, and only up to the max.
+- **Lead with the asset and the hour, then the number.** "NVDA, this hour. $20 Up."
+- **Say "refund", never "insurance" or "guarantee".** Insurance is regulated language. The refund is an amount shown before signing, not a promise to make you whole.
+- **Never say "guaranteed profit",** "free money", "can't lose" or anything like it.
 - **Never use "bet" in product UI.** Use "trade" and "take a side". (Marketing to crypto-native audiences may say "call it" or "make the call".)
+- **Hourly is not gambling copy.** No streaks, no "hot hand", no countdown pressure beyond the real closing time.
 - **No emojis in product UI.** Sparingly on social.
-- **Numbers are exact.** "$50", not "about fifty bucks".
+- **Numbers are exact.** "$20", not "about twenty bucks".
 
 ### Words
 | Use | Avoid |
 |---|---|
-| event trade, moment | option, contract, derivative (in UI) |
-| max loss | margin, collateral, liquidation price |
+| hourly, this hour, next hour | round, game, spin |
+| refund, refunded trade | insurance, cover, guarantee |
 | up / down | long / short (fine for crypto-native audiences only) |
 | settles, lands | expires, is exercised |
-| protection | hedge, insurance (insurance is regulated language) |
-| this week's moments | markets, instruments |
+| amount | stake, wager, margin (in UI) |
+| leverage 2× / 5× / 10× | leverage slider, max leverage |
+| timeline, this hour | markets, instruments |
 
 ### Sample copy
-- **Empty state:** "Nothing reporting today. Micron reports Tuesday. Want a reminder?"
-- **Confirm screen:** "You're taking Oracle up. Your max loss is $50. This trade closes itself after Thursday's results."
-- **Win:** "Oracle beat. You made $83. Micron reports Tuesday."
-- **Loss:** "Oracle missed. You lost $50, exactly what you set. Micron reports Tuesday."
+- **Empty state:** "Gold's next hour opens at 14:00. Want a reminder?"
+- **Confirm (Hourly):** "You're taking NVDA up for this hour. $20 in, $38.46 back if you're right. Settles at 03:00."
+- **Confirm (refunded):** "Gold up at 5×, $100. If you're liquidated, $60 comes back. Refund cost: $3."
+- **Win:** "NVDA closed the hour up. You made $18.46. Next hour opens at 03:00."
+- **Loss:** "NVDA closed the hour down. You lost $20, the amount you put in."
+- **Liquidated:** "Gold hit your liquidation price. Your refund of $60 is in your wallet."
 - **Error:** "That didn't go through. Nothing was charged. Try again?"
 
 ---
@@ -299,7 +328,7 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 ## 9. Visual identity (direction for the deck and the app)
 
 ### Mood
-**A trading desk at night:** dark, focused, quietly premium. Closer to a Bloomberg terminal redesigned by a consumer app than to a casino or a meme coin.
+**A trading desk at night that never turns the lights off:** dark, focused, quietly premium. Closer to a Bloomberg terminal redesigned by a consumer app than to a casino or a meme coin.
 
 ### Colors (proposal)
 | Role | Name | Hex | Use |
@@ -309,12 +338,12 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 | Line | Slate | `#2A2F37` | Dividers, borders |
 | Text primary | Paper | `#F2F1EC` | Headlines, body |
 | Text secondary | Ash | `#8A9099` | Labels, captions |
-| Brand accent | Signal | `#C6F432` | The max-loss number, primary buttons, brand mark |
+| Brand accent | Signal | `#C6F432` | The refund amount, primary buttons, brand mark |
 | Up | Rise | `#3DDC97` | Up side, gains |
 | Down | Fall | `#FF5C5C` | Down side, losses |
-| Event | Moment | `#7C8CFF` | Event times, the live indicator |
+| Event | Moment | `#7C8CFF` | The current hour, countdowns, busy-hour markers, live indicator |
 
-- **Signal** (lime) belongs to the **max-loss number** and the primary action. It's the brand's signature.
+- **Signal** (lime) belongs to the **refund amount** and the primary action. It's the brand's signature.
 - Up/down colors are only for direction and P&L, never decoration.
 - Light mode (for docs and print) inverts to Paper background and Night Desk text; Signal darkens to `#7FA319` for contrast.
 
@@ -322,16 +351,16 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 - **Headlines:** Inter Tight or Geist, semibold, tight tracking.
 - **Numbers:** JetBrains Mono or Geist Mono, with tabular figures so prices don't jump.
 - **Body:** Inter, regular.
-- **Rule:** every money number is set in the mono face.
+- **Rule:** every money number and every clock time is set in the mono face.
 
 ### Brand mark (direction)
 - A wordmark, **desk.sol**, in lowercase, with the dot set in **Signal**.
-- Optional symbol: a horizontal line (the desk) with one short vertical tick (the moment). It also reads as a chart marker on a timeline.
+- Optional symbol: a horizontal line (the desk) with one short vertical tick (the hour). It also reads as a marker on a timeline.
 
 ### Imagery
 - Real interface screens over stock photos.
-- Calendars, countdowns and single big numbers.
-- **Never:** rockets, moons, lambos, casino chips, dice, cartoon mascots.
+- Timelines, clocks, countdowns and single big numbers.
+- **Never:** rockets, moons, lambos, casino chips, dice, slot-machine motion, cartoon mascots.
 
 ### Deck style
 - One idea per slide, one big number per slide where possible.
@@ -343,17 +372,18 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 ## 10. Business model
 
 ### Revenue
-1. **Builder fee on every perp leg**, through Phoenix's Flight builder program. *(Fee rates aren't confirmed yet; check before publishing projections.)*
-2. **1% creator fee on every event market**: the pm-AMM charges a 2% swap fee split 50/50 between the protocol and the market creator, and desk.sol creates every event market. [predict-pm-amm.dev](https://predict-pm-amm.dev/)
+1. **Builder fee on every perp leg** of a refunded trade, through Phoenix's Flight builder program. *(Fee rates aren't confirmed, and Flight fees currently apply to taker orders only; check before publishing projections.)*
+2. **1% creator fee on every market we open**: the pm-AMM charges a 2% swap fee split 50/50 between the protocol and the market creator. desk.sol creates every hourly market and every refund market. [predict-pm-amm.dev](https://predict-pm-amm.dev/)
+3. **Later:** vault fees from outside liquidity providers.
 
 ### Why the model compounds
-- **Events repeat:** earnings every quarter, IPOs, macro prints. The loop brings users back on a schedule.
-- **Every user action generates both fees.**
-- **Later:** a protection API that other apps pay for (phase 3).
+- **Hours repeat:** 24 a day, 7 days a week, per asset. The loop brings users back every day, not every quarter.
+- **Every refunded trade generates both fees** (perp leg + refund market).
+- **Hourly fees fund the vault that backs refunds,** so volume on one half lowers the cost of the other.
 
 ### Comparisons for sizing
-- Robinhood options: about $1.6B a year in revenue (Q3 2026 annualized).
-- Hyperliquid third-party apps: Phantom $20–25M in builder fees cumulative; the top three apps more than $31M. [CoinGecko](https://www.coingecko.com/research/publications/top-hyperliquid-builders)
+- Fast crypto up/down markets: about $70M a day across Polymarket and Kalshi.
+- Hyperliquid third-party apps: Phantom $25M+ in builder fees cumulative. [Crypto Briefing](https://cryptobriefing.com/phantom-20m-builder-code-revenue-hyperliquid/)
 
 ---
 
@@ -361,25 +391,26 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 
 | Phase | What | Goal |
 |---|---|---|
-| **0. Launch (Dec 2026)** | Earnings events on about 10 large stocks, full loop live on mainnet. First live event: Oracle (~10 Dec), then Micron (~15 Dec); dates unconfirmed | 50 real traders through the whole loop |
-| **1. Earnings season (Q1 2027)** | The whole January–February earnings calendar, reminders, local-currency display, Solflare connect | Repeat usage: traders taking 3+ events per season |
-| **2. More moments (2027)** | IPO and listing days (OpenAI expected 2027), Fed decisions, inflation prints | Something to trade every week of the year |
-| **3. Protection layer (2027+)** | desk.sol protection embedded in wallets and other perps apps | Every leveraged trader on Solana can add max-loss protection |
+| **0. Launch (Dec 2026)** | Hourly markets on NVDA, SK Hynix, gold, oil, USDJPY, 24/7; refunded trades on the same assets; one vault | 50 real traders through the whole loop; at least one full weekend live |
+| **1. Wallets (Q1 2027)** | Solflare refund toggle on its Phoenix perps screen; local-currency display; earnings and macro hours marked on the timeline | Daily active traders; 3+ hours traded per user per week |
+| **2. More hours (2027)** | More assets (Phoenix lists 115 markets), parlays across hours and assets, listing-day hours | Something to trade every hour for every interest |
+| **3. Refund layer (2027+)** | Refunds as a drop-in for other wallets and perps apps; outside vault liquidity providers | Every leveraged trader on Solana can add a refund |
 
 ---
 
 ## 12. Metrics that matter
 
-**North Star:** **event trades settled per week.** It captures acquisition, trading and the completed loop in one number.
+**North Star:** **hours traded per week** (settled Hourly positions + refunded trades). It captures acquisition, habit and the completed loop in one number.
 
 | Metric | Why |
 |---|---|
-| Event trades settled / week | Full loop completed |
-| % of users who trade a 2nd event | Proof that the loop works |
-| Moments traded per user per season | Repeat usage (Toly's ask in the Solana Foundation's Request for Startups) |
+| Hours traded / week | Full loop completed |
+| Days active per user per week | Proof of the daily habit |
+| Weekend share of volume | Proof that "always open" is real |
 | Routed perp volume (USD) | Revenue + Phoenix value |
-| Event market volume (USD) | Revenue + pm-AMM traction |
-| % of trades where the max loss held exactly | Trust in the core promise; must be 100% |
+| pm-AMM volume and fees (USD) | Revenue + pm-AMM traction |
+| Vault P&L vs fees earned | Whether the engine survives bots |
+| % of liquidations where the refund paid as shown | Trust in the core promise; must be 100% |
 
 ---
 
@@ -387,24 +418,25 @@ We **create** the category: **event trading**. We are not "a perps DEX", "a pred
 
 | Partner | What desk.sol gives them |
 |---|---|
-| **Phoenix** | Event-driven volume on its stock perps, through our builder code. We turn Phoenix's own "earnings week" listings into a product. |
-| **pm-AMM (Predict)** | Real event markets with real fees, the use case the pm-AMM was built for |
-| **Solflare** | A defined-risk trading product for its users, consistent with its safety message |
-| **Solana Foundation** | Growth in Solana's perps share plus repeat usage, both asks from the 9 Nov 2026 Request for Startups |
-| **World (prediction market)** | A new kind of underlying (stocks) for event outcome markets |
+| **Phoenix** | Refunded-trade volume on its perps through our builder code, and a product that uses its 24/7 weekend prices |
+| **pm-AMM (Predict)** | Hourly markets and refund markets with constant churn and real fees, exactly the short-lived use case the dynamic pm-AMM was designed for |
+| **Solflare** | A refund toggle for the Phoenix perps it already offers, consistent with its safety message, plus hourly markets its users can open daily |
+| **Solana Foundation** | Perps volume won back from Hyperliquid, plus daily repeat usage |
+| **World (prediction market)** | Stock and commodity markets settled by price data, live now; a peer on the same market type |
 
 ---
 
 ## 14. Trust, risk and honesty
 
-desk.sol only works if people trust the max-loss number. These are brand commitments, not just legal lines.
+desk.sol only works if people trust the refund and the settlement price. These are brand commitments, not just legal lines.
 
-1. **The max loss is the max loss.** If it ever fails, we cover the difference and publish what happened.
-2. **Rules before the event.** Every market's resolution rule and data source are published before trading opens, and never changed after.
-3. **Resolution today is manual.** The pm-AMM has no oracle yet: the market creator, us, resolves each market. We resolve from a public price source, by the published rule, and we say this openly. We move to automated resolution as soon as it's available.
-4. **Unaudited components.** The pm-AMM is unaudited and has a single upgrade key. We cap position sizes until that changes, and we say so.
-5. **Geography.** We launch only where it's allowed. The US, UK and Canada are blocked from day one.
-6. **No promises of profit.** Ever.
+1. **The refund shown is the refund paid.** If a refund ever fails to pay as shown, we cover the difference and publish what happened.
+2. **Rules before the hour.** Every market's price source and settlement time are published before trading opens, and never changed after.
+3. **Settlement today is by our relay.** The pm-AMM has no oracle yet. Our resolver settles each market from the Phoenix mark price at the published time, automatically, and we say this openly. On weekends, the Phoenix mark comes from Phoenix's own order book because no stock exchange is open; we say that too. We move to a third-party oracle (Pyth or Chainlink) as soon as it fits.
+4. **Unaudited components.** The pm-AMM is unaudited and has a single upgrade key. We cap position sizes and vault size until that changes, and we say so.
+5. **Bots are real.** Bots do 55–62% of fast-market volume elsewhere. We publish vault P&L and change fees, window lengths or caps if the vault is being drained.
+6. **Geography.** We launch only where it's allowed. The US, UK and Canada are blocked from day one.
+7. **No promises of profit.** Ever.
 
 ---
 
@@ -412,43 +444,63 @@ desk.sol only works if people trust the max-loss number. These are brand commitm
 
 | Term | Meaning |
 |---|---|
-| **Moment** | A scheduled stock event: earnings report, listing day, macro print |
-| **Event trade** | desk.sol's single product: a side + a max loss on one moment |
+| **Hour** | One hourly market: Up or Down on one asset, from the start of the hour to its end |
+| **Hourly** | The product of trading hours |
+| **Refunded trade** | A leveraged Up or Down position on a Phoenix market with a refund attached |
+| **Refund** | The pm-AMM outcome token inside a refunded trade that pays if price touches the liquidation level |
+| **Refund cost** | What the refund costs, shown before signing |
 | **Side** | Up or Down |
-| **Max loss** | The most a user can lose on an event trade, fixed before signing |
-| **Window** | The period an event trade is open, from entry until after the event |
-| **Protection** | The pm-AMM outcome token inside an event trade that pays out on a hard gap |
-| **Settle** | The automatic close and payout after the window ends |
-| **Result card** | The shareable summary of a settled event trade |
-| **This week** | The home calendar of upcoming moments |
+| **Amount** | What the user puts in |
+| **Busy hour** | An hour with a scheduled event (earnings, Fed, jobs report), marked on the timeline |
+| **Settle** | The automatic close and payout at the end of an hour, or the refund payout at liquidation |
+| **Vault** | The single pm-AMM liquidity pool behind every hourly market and refund |
+| **Timeline** | The home screen: the hours ahead, per asset |
+| **Result card** | The shareable summary of a settled position |
 
 ---
 
 ## 16. Open questions (resolve before launch)
 
 1. Phoenix's exact builder fee and whether the Flight builder program is open to us.
-2. Which earnings names Phoenix lists with isolated margin and enough depth (confirmed today: NVDA, AAPL, SPCX).
-3. Protection-token pricing and liquidity: how much we seed per event.
-4. Where event trades are legally permitted among the target countries (Korea restricts offshore derivatives; start with Southeast Asia and crypto-native users).
-5. Confirmed earnings dates for Oracle and Micron.
-6. Availability of the desk.sol SNS name, domain and handle.
+2. Refund pricing: how to price a touch contract at the liquidation level, and how much refund (as % of margin) we offer by default.
+3. Vault design against bots: fee level, window length (15 min vs 1 hour), per-hour caps, weekend fee premium.
+4. Whether "refund" needs legal review in target countries (we avoid "insurance").
+5. Where Hourly and refunded trades are legally permitted (Korea restricts offshore derivatives; India's remittance rules bar derivatives abroad; Vietnam fines offshore venues). Start with Southeast Asia ex-Vietnam and crypto-native users.
+6. Which Phoenix markets have enough depth on weekends for refunded trades.
+7. Availability of the desk.sol SNS name, domain and handle.
 
 ---
 
 ## 17. Source list
 
-- Robinhood Q3 2026 results: https://investors.robinhood.com/news-releases/news-release-details/robinhood-reports-third-quarter-2026-results
-- Cboe Q3 2026 earnings call: https://www.tradingkey.com/news/transcripts/262261476-
-- CEX stock perps growth: https://cryptobriefing.com/cex-stock-perpetual-volume-surges-2026/
+- Fast markets share: https://messari.io/report/a-game-of-volatility , https://dune.com/blog/polymarket-fast-markets
+- Polymarket 15-minute gold (29 Oct 2026): https://fortune.com/2026/10/29/polymarket-now-lets-you-bet-on-golds-price-going-up-or-down-in-the-next-15-minutes/
+- Retail liquidation losses on Hyperliquid (AFT 2026): https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.AFT.2026.36
+- Hyperliquid app-user losses and retention: https://www.kucoin.com/blog/hyperliquid-retail-traders-280-million-losses
+- Weekend activity on HIP-3 stock perps: https://dune.com/blog/digital-asset-brief-5
 - Hyperliquid weekend crash, 17 Oct 2026: https://bitquery.io/investigations/hyperliquid-stock-perps-saturday-crash
-- Stock-perp weekend gaps: https://hyperliquidguide.com/guides/trading/hyperliquid-stock-perps-weekend-gaps
-- HIP-3 / trade.xyz share: https://castlelabs.io/research/hyperliquid , https://perpex.co/research/hyperliquid-stocks
-- Hyperliquid builders: https://www.coingecko.com/research/publications/top-hyperliquid-builders
-- Korean retail flows: https://www.koreatimes.co.kr/economy/20260804/korean-investors-flock-to-leveraged-us-etfs-take-another-hit , https://mbiz.heraldcorp.com/article/10919004
-- India LRS restrictions: https://investingintheweb.com/brokers/best-apps-invest-us-stocks-india/
-- Pre-IPO conversion risk: https://hyperliquidguide.com/ecosystem/anthropic-ant-perp-pricing
-- Venue pricing gaps: https://www.talos.com/insights/countdown-to-ant-what-the-pre-ipo-perps-markets-say-about-anthropics-ipo
+- Synthetix wick insurance: https://blog.synthetix.io/wick-insurance/
+- Polymarket resolution disputes: https://blogs.law.ox.ac.uk/oblb/blog-post/2026/11/illusion-justice-dispute-resolution-polymarket
+- HIP-4 outcome markets: https://www.galaxy.com/insights/research/hyperliquid-hip-4-prediction-markets-polymarket-kalshi-analysis , https://research.4pillars.io/en/research/permissionless-deployment-triples-hip-4-volume-with-permission-the-remaining-constraint
+- World prediction market: https://thedefiant.io/news/markets/world-xyz-opens-solana-prediction-market-to-1m-person-waitlist-with-chainlink-powering-resolution
+- Solflare Phoenix perps: https://solanacompass.com/news/solflare-perps-hits-15m-in-six-days-as-phoenix-trades-wallet-channel-gains-traction
+- Phoenix app + tokenized collateral plan: https://cryptobriefing.com/phoenixtrade-mobile-app-tokenized-equity-perps/
+- Hyperliquid builders (Phantom): https://cryptobriefing.com/phantom-20m-builder-code-revenue-hyperliquid/
+- 24/7 equity oracles: https://www.theblock.co/news/business/2026-06-10-pyth-launches-24-7-proprietary-indices-for-us-equities-oil-and-metals-404238 , https://chain.link/blog/chainlink-24-5-us-equities-streams
+- pm-AMM: https://paradigm.xyz/2024/11/pm-amm , https://ideas.repec.org/p/arx/papers/2607.17428.html , https://predict-pm-amm.dev/
+- Korean retail flows: https://www.koreatimes.co.kr/economy/20260804/korean-investors-flock-to-leveraged-us-etfs-take-another-hit
 - Phoenix market specs: https://docs.phoenix.trade/phoenix/real-world-assets/market-specs
-- Phoenix earnings-week listings: https://solanacompass.com/news/phoenix-trade-lists-cerebras-systems-tsmc-qualcomm-arm-holdings-and-asml-as-equity-perps-during-big-tech-earnings-week
-- pm-AMM: https://predict-pm-amm.dev/ , https://www.npmjs.com/package/@pm-amm/sdk
-- Solana Foundation Request for Startups (9 Nov 2026): https://solanacompass.com/news/solanas-new-request-for-startups-lists-11-ideas-from-housing-futures-to-ai-wallet-advisors
+- Solana Foundation perps call (1 Jun 2026): https://solana.com/news/build-onchain-perps
+
+---
+
+## 18. What changed on 2026-12-05
+
+| Before | Now | Why |
+|---|---|---|
+| "Trade the moment. Know your max loss before you click." | "Every hour of the week. Refunded if you're liquidated." | "Max loss" didn't land as a hook; users waited weeks between events |
+| One product: the event trade | Two halves: Hourly + refunded trades | Daily habit + order flow for Phoenix |
+| Calendar of earnings moments | Timeline of hours; events become busy hours | Something to trade every hour, not every few weeks |
+| Max loss on the button (Signal color) | Refund amount on the button (Signal color) | Same protection underneath, sold as a refund |
+| No leverage choice | Three leverage presets on refunded trades | Leverage traders are the Phoenix flow |
+| Manual resolution | Automatic settlement from the Phoenix mark by our relay | Hourly markets can't be settled by hand |

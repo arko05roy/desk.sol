@@ -1,5 +1,6 @@
 /**
- * market-sync (PRD §5.5 step 0, daily). Mirrors every active Phoenix equity/ETF market
+ * market-sync (PRD §5.5 step 0, daily). Mirrors every active Phoenix equity/ETF, commodity
+ * and FX market (PRD v2 R10)
  * into desk_perp_sim: creates missing markets, updates changed parameters, and
  * deactivates sim markets Phoenix no longer lists. A symbol without a live Phoenix
  * price is skipped (hidden), never faked.
@@ -8,7 +9,7 @@
  *   tsx src/market-sync.ts --dry-run  # print the plan only
  */
 import type { TransactionInstruction } from "@solana/web3.js";
-import { PhoenixClient, isListed, mirrorParams, type PhoenixMarket, type SimMarketParams, type SimMarketState } from "@desk/venues";
+import { PhoenixClient, assetClassOf, isListed, mirrorParams, type PhoenixMarket, type SimMarketParams, type SimMarketState } from "@desk/venues";
 import { createDb, symbols } from "@desk/db";
 import { sql } from "@desk/db";
 import { chunk, connect, loadRole, log, sendTx, simClient } from "./lib/chain.js";
@@ -80,7 +81,7 @@ export function planSync(
 
 export type SymbolRow = typeof symbols.$inferInsert;
 
-/** The `symbols` table rows: every listed Phoenix equity/ETF, active iff live on the sim. */
+/** The `symbols` table rows: every listed Phoenix market, active iff live on the sim. */
 export function symbolRows(phoenix: PhoenixMarket[], sim: SimMarketState[]): SymbolRow[] {
   const live = new Map(sim.map((m) => [m.symbol, m]));
   const rows: SymbolRow[] = [];
@@ -94,7 +95,8 @@ export function symbolRows(phoenix: PhoenixMarket[], sim: SimMarketState[]): Sym
     rows.push({
       symbol: pm.symbol,
       name: pm.metadata.name,
-      classifications: ((pm.metadata as { classifications?: string[] }).classifications ?? []).map(String),
+      assetClass: assetClassOf(pm) ?? "equities",
+      classifications: (pm.metadata.classifications ?? []).map(String),
       phoenixMarket: pm.marketPubkey,
       maxLeverageBps: p.maxLeverageBps,
       mmBps: p.mmBps,
@@ -120,6 +122,7 @@ export async function writeSymbols(rows: SymbolRow[]): Promise<void> {
             target: symbols.symbol,
             set: {
               name: r.name,
+              assetClass: r.assetClass,
               classifications: r.classifications,
               phoenixMarket: r.phoenixMarket,
               maxLeverageBps: r.maxLeverageBps,

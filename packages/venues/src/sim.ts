@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 // CJS package: default import, then destructure, so plain Node ESM (not just tsx) can load it.
 import anchor, { type Idl } from "@anchor-lang/core";
-const { AnchorProvider, BN, Program, Wallet } = anchor;
+const { AnchorProvider, BN, BorshInstructionCoder, Program, Wallet } = anchor;
 type BN = import("@anchor-lang/core").BN;
 type Program<T extends Idl = Idl> = import("@anchor-lang/core").Program<T>;
-import { Connection, Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, type TransactionInstruction, type VersionedTransactionResponse } from "@solana/web3.js";
 import type { DeskPerpSim } from "./idl/desk_perp_sim.js";
 
 /** IDL shipped next to this file (copied from target/idl by `pnpm sync:idl`). */
@@ -52,6 +52,16 @@ export interface SimMarketState extends Omit<SimMarketParams, "maxOpenInterest">
   relayPriceE8: bigint;
   relayPublishTs: number;
   relaySourceSlot: bigint;
+}
+
+const IX_CODER = new BorshInstructionCoder(IDL);
+
+/** One `post_prices` entry decoded from a landed transaction, in instruction order. */
+export interface DecodedPricePost {
+  market: PublicKey;
+  priceE8: bigint;
+  publishTs: number;
+  sourceSlot: bigint;
 }
 
 export interface RelayEntry {
@@ -276,5 +286,44 @@ export class SimClient {
       .accountsPartial({ oracleAuthority, config: this.config })
       .remainingAccounts(entries.map((e) => ({ pubkey: e.market, isSigner: false, isWritable: true })))
       .instruction();
+  }
+
+  /**
+   * Every desk_perp_sim `post_prices` entry in a landed transaction (top-level and CPI), in
+   * execution order. Account 0 is the oracle, 1 the config, then one market per entry.
+   */
+  decodePricePosts(tx: VersionedTransactionResponse): DecodedPricePost[] {
+    const msg = tx.transaction.message;
+    const keys = msg.getAccountKeys({ accountKeysFromLookups: tx.meta?.loadedAddresses ?? undefined });
+    const programId = this.program.programId;
+    const out: DecodedPricePost[] = [];
+    const visit = (programIdIndex: number, accounts: number[], data: Buffer) => {
+      if (!keys.get(programIdIndex)?.equals(programId)) return;
+      let d: { name: string; data: unknown } | null = null;
+      try {
+        d = IX_CODER.decode(data);
+      } catch {
+        return;
+      }
+      if (!d || (d.name !== "post_prices" && d.name !== "postPrices")) return;
+      type P = Record<string, BN>;
+      const prices = (d.data as { prices: P[] }).prices;
+      prices.forEach((p, i) => {
+        const market = keys.get(accounts[2 + i]!);
+        if (!market) throw new Error(`post_prices entry ${i}: missing market account`);
+        out.push({
+          market,
+          priceE8: big((p.price_e8 ?? p.priceE8)!),
+          publishTs: Number((p.publish_ts ?? p.publishTs)!.toString()),
+          sourceSlot: big((p.source_slot ?? p.sourceSlot)!),
+        });
+      });
+    };
+    const inner = new Map((tx.meta?.innerInstructions ?? []).map((g) => [g.index, g.instructions]));
+    msg.compiledInstructions.forEach((ix, i) => {
+      visit(ix.programIdIndex, ix.accountKeyIndexes, Buffer.from(ix.data));
+      for (const c of inner.get(i) ?? []) visit(c.programIdIndex, c.accounts, Buffer.from(anchor.utils.bytes.bs58.decode(c.data)));
+    });
+    return out;
   }
 }

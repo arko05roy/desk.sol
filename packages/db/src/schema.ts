@@ -31,10 +31,12 @@ export const side = pgEnum("side", ["UP", "DOWN"]);
 export const tradeState = pgEnum("trade_state", ["QUOTED", "SIGNED", "OPEN", "LIVE", "CLOSING", "SETTLED", "FAILED_REFUNDED"]);
 export const refKind = pgEnum("ref_kind", ["OPEN", "CLOSE"]);
 
-/** Every Phoenix equity/ETF market, mirrored by market-sync. */
+/** Every listed Phoenix market (equities/ETFs, commodities, FX), mirrored by market-sync. */
 export const symbols = pgTable("symbols", {
   symbol: text("symbol").primaryKey(),
   name: text("name").notNull(),
+  /** "equities" (incl. ETFs) | "commodities" | "fx". */
+  assetClass: text("asset_class").notNull().default("equities"),
   /** Phoenix classifications, e.g. ["etf"]. */
   classifications: text("classifications").array().notNull().default([]),
   phoenixMarket: text("phoenix_market").notNull(),
@@ -167,3 +169,45 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_log_entity").on(t.entity, t.entityId)],
 );
+
+/**
+ * Every oracle-signed `post_prices` entry that landed on-chain (relay rounds and the price
+ * posts carried inside user transactions), indexed from the oracle key's signatures.
+ * Hourly and touch markets resolve from these rows (PRD v2 §3.1.2, §3.2.2).
+ */
+export const pricePosts = pgTable(
+  "price_posts",
+  {
+    id: serial("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    /** Sim market account the entry was posted to. */
+    market: text("market").notNull(),
+    priceE8: money("price_e8").notNull(),
+    /** Phoenix stats timestamp carried in the post (unix seconds). */
+    phoenixTs: bigint("phoenix_ts", { mode: "number" }).notNull(),
+    /** Phoenix mainnet slot observed in the same relay round. */
+    mainnetSlot: money("mainnet_slot").notNull(),
+    tx: text("tx").notNull(),
+    devnetSlot: money("devnet_slot").notNull(),
+    blockTime: ts("block_time").notNull(),
+    /** Chain order: slot, then position in the indexer's oldest-first walk, then entry. */
+    seq: money("seq").notNull(),
+    /** True when the program applied it (newer than the market's last applied post);
+     *  false = skipped as stale, so the sim never priced on it. */
+    applied: boolean("applied").notNull(),
+  },
+  (t) => [
+    uniqueIndex("price_posts_tx_market").on(t.tx, t.market),
+    index("price_posts_symbol_time").on(t.symbol, t.blockTime),
+  ],
+);
+
+/** Resume points for chain indexers (e.g. "price-posts" → last processed signature). */
+export const indexerCursors = pgTable("indexer_cursors", {
+  name: text("name").primaryKey(),
+  signature: text("signature").notNull(),
+  slot: money("slot").notNull(),
+  /** Indexer-specific state; price-posts keeps {market: last applied publish_ts}. */
+  state: jsonb("state").notNull().default({}),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

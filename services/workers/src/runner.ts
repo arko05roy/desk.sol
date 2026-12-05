@@ -16,6 +16,7 @@ import { PmAmmVenue } from "@desk/venues";
 import { runCalendarSync } from "./calendar-sync.js";
 import { connect, env, loadRole, log, simClient } from "./lib/chain.js";
 import { allTrades, roleSigner, rpc } from "./lib/kit.js";
+import { indexPricePosts } from "./price-indexer.js";
 import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
 import { claimer, invariantChecker, keeper, liquidator, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
@@ -101,6 +102,10 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
       await ctx.redis.set(INVARIANT_KEY, JSON.stringify(report));
     });
   }
+
+  // Every landed price post (relay + user txs) into price_posts: the evidence base for
+  // Hourly and touch resolutions. Finalized only, so this tick's posts land next tick.
+  await step("price-index", () => indexPricePosts({ db: ctx.db, conn: connect(), sim: ctx.sim }));
 
   // Ops checks: each alert key pages at most once per ALERT_REPEAT_S.
   await step("ops", async () => {

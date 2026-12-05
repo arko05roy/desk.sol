@@ -8,6 +8,13 @@
       "when": 1796411525823,
       "tag": "0000_great_arclight",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796482598333,
+      "tag": "0001_v2_markets",
+      "breakpoints": true
     }
   ]
 }

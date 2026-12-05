@@ -1,507 +1,344 @@
-# desk.sol: Product Requirements & Build Plan (Solana devnet v0)
+# desk.sol: Product Requirements & Build Plan v2 (always-open desk, Solana devnet)
 
-> Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–E done in the repo (C2 vault funding open; E4 waits on hosting accounts) · Phase F built, awaiting the owner's manual check (§7 Phase F) · updated 2026-12-05 · Target: full event-trade loop live on **Solana devnet**, served serverless on Vercel Hobby.
+> Source of truth for brand, copy and scope: `brand.md` (repositioned 2026-12-05). This PRD turns it into a build plan **on top of what is already built**.
+> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2 (Hourly + refunded trades): **Phase V1 built** (V1.1 and V1.3 checks passed, V1.2 one-hour check running), V2–V7 not started · updated 2026-12-05.
+> The v1 PRD is in git history (`git show ce28dd4:PRD.md`); its decisions still hold unless this file changes them.
 
 ---
 
 ## 0. Reality check from the docs (read first)
 
-The docs were read on 2026-12-03. Four findings change the plan written in `brand.md`.
+### 0.1 Still true from v1 (read 2026-12-03/04)
+| # | Finding | Impact |
+|---|---|---|
+| R1 | Phoenix (Rise) has no devnet. | We trade on `desk_perp_sim` (devnet), priced by relayed Phoenix mainnet marks. The Rise adapter stays read-only behind `PERP_VENUE=rise`. |
+| R2 | Isolation comes from **subaccounts** (index ≥ 1) on any market. | Each refunded trade gets its own isolated position, like v1 event trades. |
+| R3 | Use the **Predict** pm-AMM `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (same ID on devnet and mainnet), 2% fee on the USDC leg split 50/50 with the market creator. | Every Hourly and refund market is ours, so we earn the creator half. |
+| R4 | The pm-AMM has **no oracle**, is unaudited, has a single upgrade key; only the market authority resolves. | Our resolver settles from relayed Phoenix prices and publishes evidence. Size caps stay. |
+| R5 | Pyth Hermes needs a paid key. | Prices stay on the **Phoenix price relay** (`post_prices`, oracle key). |
+| R6 | Devnet accepts only SBPF v3; build with Agave 4.4.2. | Unchanged. Close buffers after failed deploys. |
 
+### 0.2 New findings for v2 (read 2026-12-05)
 | # | Finding | Source | Impact |
 |---|---|---|---|
-| R1 | **Phoenix (Rise) has no devnet.** The API is `https://perp-api.phoenix.trade`, the RPC in its examples is mainnet, and the docs never mention devnet or testnet. The only local option is the `phoenix-rise-litesvm-test` crate. | docs.phoenix.trade/sdk/rise.md | On devnet we can't route to real Phoenix. We build a **Perp Venue adapter**: a devnet **mock perp program** (`desk_perp_sim`) behind the same interface as the mainnet Rise adapter. |
-| R2 | **NVDA and AAPL are Cross margin, not Isolated.** The spec table lists NVDA 20× (Cross), AAPL 20× (Cross), ORCL 10×, MU 15×, and SPCX 15× (Cross). Isolated-only markets are GOLD, SILVER, COPPER, WTIOIL and the pre-IPO ANTHROPIC market. Rise still supports isolated **subaccounts** (index ≥1, max 1 position) on any market, through `place-isolated-market-order`. | docs.phoenix.trade/phoenix/real-world-assets/market-specs, /sdk/accounts.md | Correct brand.md §4 and §16.2. We isolate through **subaccounts**, not through isolated-only markets. Each event trade gets its own subaccount, so its max loss is bounded by the collateral transferred into it. |
-| R3 | **There are two pm-AMM deployments.** Predict (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, same ID on devnet and mainnet, 2% fee on the USDC leg split 50/50 with the creator, TS SDK `@pm-amm/sdk`) and Mattdgn (`8V872cTK…MZNj`, 0% fees). | predict-pm-amm.dev, predict-pm-amm.dev/hackathon.md, github.com/Mattdgn/pm-amm | Use **Predict**. It is the one with the creator fee from our business model. |
-| R5 | **Pyth Hermes needs a paid API key.** Since the Pyth Core upgrade on 2026-08-26, every Hermes price endpoint returns 401 without a key (free trial, then paid). Listing feeds is still keyless. | docs.pyth.network/pro/pyth-core-upgrade, checked 2026-12-04 | Breaks the "free, keyless" rule. **Decided 2026-12-04:** the sim is priced by a **price relay** that posts Phoenix mainnet mark prices on-chain, signed by an oracle key (§5.5, §6.1). The program keeps a Pyth path for later. |
-| R6 | **Devnet only accepts SBPF v3 programs.** SIMD-0500 ("Disable deployment of SBPF v0, v1 and v2") went live on devnet in epoch 1224. Agave 3.x CLIs don't know the gate and reject v3 builds client-side. | `solana feature status` with CLI 4.4.2 | Build and deploy with Agave 4.4.2 (`solana_version` pinned in `Anchor.toml`), SBPF v3. Close leftover buffers after any failed deploy. |
-| R4 | **The pm-AMM has no oracle, an unaudited program and a single upgrade key.** The market creator resolves each market after `endTs`, and markets must last at least 300 s. | predict-pm-amm.dev §7 | We run a **resolver service** that applies the published rule and publishes evidence (brand.md §14.3). We also cap trade size. |
+| R7 | **Phoenix prices RWAs 24/7, but off-hours prices are internal.** External sessions (ET): equities and ETFs Sun 20:00 → Fri 20:00; commodities Sun 18:00 → Fri 17:00 with a daily 17:00–18:00 break; FX Sun 17:00 → Fri 17:00. Outside them the index uses **Impact Pricing**: target = S + impact of selling/buying $1,000 on the Phoenix book, approached by an EMA with a **1-hour time constant**. | docs.phoenix.trade/phoenix/real-world-assets/index-price.md, /impact-pricing.md | Weekend Hourly markets settle on Phoenix's **internal** price. It moves slowly (1 h EMA) and is book-driven. The rule text and the UI must say so ("Weekend price: Phoenix order book"). |
+| R8 | **Off-hours price bounds = 1 / max leverage from the last external price**, and the matching engine won't execute outside them: NVDA, TSLA, SPY, QQQ 5% (20×); MU 6.67% (15×); SKHY 10% (10×); GOLD, SILVER 4% (25×); WTIOIL, COPPER 5% (20×); USDJPY, EURUSD, GBPUSD 1% (100×). At reopen the index **snaps** to the external price. | /real-world-assets/mark-price-and-bounds.md, /market-specs.md | Weekend moves are capped, so weekend refund levels must sit inside the bound or they can never touch. The **Sunday reopen snap** is the biggest weekend risk (a gap at one instant); the hour that contains the reopen is labelled **Reopen hour**. |
+| R9 | **RWA mark price** = median(adjusted oracle, book price, oracle + 375-slot EMA of (book mid − oracle)); EMA window 9,000 slots during internal periods. | /real-world-assets/mark-price-and-bounds.md | The relay keeps posting `mark_price` from `GET /v1/market/{symbol}/stats/latest`; settlement uses that number. |
+| R10 | **Commodities and FX are on Phoenix but not on our sim.** GOLD 25× and WTIOIL 20× are **isolated-only**; USDJPY 100× is cross; FX fees are 1/10 of base (taker 0.0035%). | /market-specs.md | market-sync must add `GOLD`, `SILVER`, `WTIOIL`, `COPPER`, `USDJPY`, `EURUSD`, `GBPUSD` (today it mirrors equities/ETFs only). **Live API (2026-12-05):** FX markets have `assetClass: null` and `classifications: ["fx"]`, and **no `calendar`**; commodities use `cme_commodities.json`, equities `us_equities_extended.json`. |
+| R11 | **Liquidation**: a position is liquidatable when effective collateral < maintenance margin; `M_maintenance = M_initial × f_maintenance`, `M_initial = notional / max leverage of the size tier`. Per-market factors come from `GET /v1/view/exchange/market/{symbol}` → `riskFactors.maintenance(Bps)`. Isolated subaccounts can't draw from cross. The docs give only a cross liquidation-price formula and **no liquidation fee**. | /margin-and-risk/margin-math.md, /liquidations.md, /collateral-and-accounts/accounts.md, /api/exchange/get-market.md | The sim already stores `mm_bps = maintenanceBps / maxLeverage` (v1 market-sync). Isolated liquidation distance from entry: **x = 1/L − mm** (L = chosen leverage). The refund design (§3.2) is built on this. |
+| R12 | Phoenix trader state exposes `snapshot.subaccounts[i].margin.positions[symbol].liquidationPrice` (`"-1"` if none) and `riskTier` via `GET /v1/trader/state/{authority}`. Mark price: `GET /v1/market/{symbol}/mark-price` → `{markPrice:{price,slot}}`. WS `wss://perp-api.phoenix.trade/v1/ws`: `marketStatsV2` (markPrice, markPriceSlot), `fills` (incl. `LiquidateViaMarketOrder`), `candles`. | /api/trader/get-trader-state.md, /api/exchange/get-mark-price.md, /api/websocket.md | Mainnet adapter reads liquidation price from trader state. The Rise adapter gains `liquidationPrice()`. |
+| R13 | **pm-AMM lifecycle** (on-chain reference): `initialize_market` needs `end_ts ∈ [now+300 s, now+50 y]`, `initial_price_bps` 0 (=50/50) or 100–9900. Liquidity is `L_eff = L0·√(T−t)` (decays to the end). **Swaps are allowed until `time_remaining > 0`** and not after resolution. `withdraw_liquidity` works **while live** and returns proportional YES + NO (auto-claims residuals); after resolution LPs use `claim_lp_residuals` → `claim_winnings` (1 USDC per winning token). `redeem_pair` turns YES+NO into USDC 1:1 at any time. `resolve_market` is authority-only after `end_ts`, no max delay. Rent is ~0.04–0.05 SOL per market (hackathon page; not stated in the reference). | github.com/sparkfun-labs/pm-amm/blob/main/doc/api-reference.md, predict-pm-amm.dev/hackathon.md, `@pm-amm/sdk@0.2.0` llms.txt | (a) A 1-hour market is allowed. (b) **We can't stop direct swaps** against our liquidity in the last seconds; our defence is to **withdraw our liquidity at T−120 s** (§3.1.4), which acts as the trading cutoff. (c) Rent makes market count a real cost (§3.4). |
+| R14 | **Flight builder codes**: registration at flight.phoenix.trade ties a builder wallet to a fee-collecting trader account; fee bps set at registration; no cap or minimum documented; fees add to base (taker 3.5 bps, maker 0.5 bps); **Flight in Rise is beta**. The request field names `flightBuilderAuthority` / `flightFeeCollectorTrader` that v1 used **do not appear in the docs we read**: the SDK wraps orders automatically once the client has the builder authority. | docs.phoenix.trade/builder-codes.md, /sdk/orders.md | Mainnet adapter: configure the Rise client with the builder authority instead of hand-written fields. Confirm with Phoenix (§11). |
 
-Devnet collateral: Predict's mock USDC `mUSDC` (`3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, 6 decimals). Its faucet is `POST https://pm-amm-devnet.vercel.app/api/faucet {"wallet":…}` and gives 1,000 mUSDC once per hour. **On devnet both legs settle in mUSDC.**
+Devnet collateral is unchanged: mUSDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (6 dp), faucet 1,000 mUSDC per wallet per hour.
 
 ---
 
-## 1. Goal & success criteria (devnet v0)
+## 1. Goal & success criteria (devnet v2)
 
-**Goal:** a user with a devnet wallet can go through the whole loop (calendar → take an event trade → watch live → auto-settle → result card) with real on-chain transactions, and the max loss holds exactly.
-
-**Production-grade from day 1.** Devnet is a settlement network, not a demo. The product ships with:
-- **The full Phoenix market universe:** every equity and ETF perp Phoenix lists, which is 52 equity and ETF markets as of 2026-12-04. `desk_perp_sim` mirrors them with the same symbols, maximum leverage and margin parameters. Markets are loaded from Phoenix `GET /v1/view/exchange/markets` and re-synced every day, never hard-coded.
-- **A real earnings calendar:** the next 8 weeks of earnings dates for all of those names, pulled automatically from free, keyless sources (see calendar-sync in §5.5). No hand-seeded or fake events, and no paid data.
-- **Real prices:** the Phoenix mainnet mark price for every listed market, relayed on-chain to the devnet sim (R5). It is the same price the real venue uses, 24/7, including the after-hours moves earnings cause. A scripted price replay exists only in the e2e test environment, never in the user-facing deployment.
-- **A production stack:** a real domain, TLS, uptime monitoring, error tracking, alerting, CI/CD, database backups, and staging and prod environments. The devnet status appears as one discreet "Test network" chip, not banners all over the app.
+**Goal:** a user with a devnet wallet can, at **any hour of any day**, take an Hourly Up/Down position or a refunded trade on NVDA, SK Hynix, gold, oil or USDJPY; both settle without user action; and **every liquidated refunded trade is refunded**.
 
 **Done when:**
-1. The calendar shows every upcoming earnings event across the full market list. Each event has its expected move, its published resolution rule and a live max-loss quote.
-2. "Take the trade" is **one wallet signature**. It opens the perp leg and buys protection atomically. If the transaction is too large, it becomes a v0 transaction with an ALT, and only then a 2-transaction bundle. See §6.4.
-3. At window end, a keeper closes the perp leg, the resolver resolves the pm-AMM market and claims, and funds return to the user's wallet without user action.
-4. On 100% of settled trades, `realized_loss ≤ max_loss`, checked by an invariant job.
-5. An end-to-end devnet script runs 20 simulated trades over 4 events (with gaps up, gaps down and flat outcomes) and passes the invariant.
+1. The timeline shows the current and next hour for every Hourly symbol, 24/7, with live price, the hour's open price, the published rule and a live quote. Weekend and reopen hours are labelled.
+2. "Take Up/Down" is **one signature**; money that leaves the wallet ≤ the amount shown.
+3. "Open with refund" is **one signature**: opens the isolated perp and buys the refund in one transaction (v1's atomic open, reused).
+4. At hour end, without user action: Hourly positions are resolved and paid; refunded trades are closed by the keeper; refund markets are resolved and paid.
+5. Invariants on 100% of settled positions:
+   - **I1** `debit ≤ amount` (Hourly) and `debit ≤ max_loss` (refunded; v1 invariant).
+   - **I2** **liquidated ⇒ refunded**: every refunded trade whose perp was liquidated has its refund market resolved YES and its refund paid.
+   - **I3** every market resolved by its published rule, with evidence.
+6. `scripts/e2e-hours.ts` passes on devnet (§9, Phase V5): 3 symbols × 3 hours, 30 positions, up / down / flat hours, one liquidation, one weekend-style bounded hour.
 
-**Non-goals for v0:** mainnet, real Phoenix routing (we build the adapter and leave it feature-flagged off), local currency, reminders, Solflare-specific features, IPO and macro events.
-
----
-
-## 2. The event trade, made precise
-
-### 2.1 Inputs
-- `moment_id`: for example, `ORCL-2026Q4-EARN`
-- `side`: `UP` or `DOWN`
-- `max_loss_usd`: the user picks a preset ($10, $25, $50, $100) or a custom amount, capped per §2.5
-
-### 2.2 Legs
-1. **Perp leg.** An isolated subaccount position on the underlying.
-   - `margin = M` (USDC moved into the subaccount)
-   - `notional = N`
-   - `leverage = N / M`, chosen so that the liquidation distance is greater than `k × expected_move`, with default `k = 1.5`.
-   - Because the subaccount holds only `M`, the most the perp leg can lose is `M`. **This is the hard cap.**
-2. **Protection leg.** A pm-AMM market: "Will {TICKER} close the window beyond {gap threshold} against {side}?"
-   - We create one market per moment per direction: `GAP_DOWN_X%` and `GAP_UP_X%`.
-   - An UP trade buys YES on `GAP_DOWN`; a DOWN trade buys YES on `GAP_UP`.
-   - If the stock gaps hard against the user, each YES token pays $1. That refunds part of the lost margin, so the user's *net* loss is below `M`. A hard gap through the liquidation price therefore still nets back a share of the loss.
-
-### 2.3 Max-loss formula (shown before signing)
-```
-max_loss = M + P + fees_est
-  M        = isolated margin
-  P        = protection premium (USDC spent buying YES)
-  fees_est = perp taker fees (open + close) + 2% pm-AMM fee on P + network fees
-```
-The quoting engine (§5.3) solves for `M` and `P` given `max_loss`. The split comes from config, with a default of `P ≈ 15–25%` of `max_loss`. The user sees one number. The worst case is `max_loss`, reached when the perp is fully lost and protection pays $0. If protection pays, the loss is lower.
-
-### 2.4 Payoff shown on the card
-- **"If you're right: up to $X."** This is the perp P&L at `+1 × expected_move` (or `+2σ`, from config) minus `P` and fees. It is labelled "estimate".
-- **"Max loss: $Y."** This is exact.
-
-### 2.5 Risk caps (brand.md §14.4)
-- On devnet, the per-trade `max_loss` is capped at $250 mUSDC and the per-moment open interest is capped in config.
-- The pm-AMM is unaudited, so protection liquidity seeded per market is capped as well.
-
-### 2.6 Lifecycle states
-`QUOTED → SIGNED → OPEN → (LIVE: event window) → CLOSING → SETTLED | FAILED_REFUNDED`
+**Non-goals for v2:** mainnet, real Phoenix routing (adapter stays flagged off), windows under 15 minutes, parlays, Solflare integration, local currency, outside LPs.
 
 ---
 
-## 3. Architecture
+## 2. What already exists (v1, built and checked) and how v2 uses it
 
-```
-                 ┌──────────────── Frontend (Next.js, LAST) ────────────────┐
-                 │ Calendar · Trade sheet · Live screen · Result card      │
-                 └───────────────▲──────────────────────┬──────────────────┘
-                                 │ REST + WS            │ signs tx (wallet-standard)
-┌────────────────────────────────┴──────────────────────▼──────────────────┐
-│ desk-api (Node/TS, Fastify)                                              │
-│  moments · quote · build-trade-tx · positions · results · ws/live        │
-├───────────────┬───────────────────┬──────────────────┬───────────────────┤
-│ PerpVenue     │ ProtectionVenue   │ PriceFeed        │ Store             │
-│  ├ SimAdapter │  └ PmAmmAdapter   │  ├ Phoenix relay │  Postgres         │
-│  │ (devnet)   │   (@pm-amm/sdk)   │  └ Phoenix mark  │  (Drizzle)        │
-│  └ RiseAdapter│                   │    (mainnet)     │                   │
-│   (flagged)   │                   │                  │                   │
-├───────────────┴───────────────────┴──────────────────┴───────────────────┤
-│ Workers: market-creator · keeper (close at window end) · resolver ·      │
-│          claimer · invariant-checker · event-calendar sync              │
-└───────────────────────────────────────────────────────────────────────────┘
-On-chain (devnet):
-  desk_perp_sim  (our Anchor program, mUSDC-margined, relay-priced, isolated per trade)
-  desk_router    (our Anchor program: records the EventTrade, holds no funds beyond
-                  the trade escrow, enforces max_loss, CPIs into sim + pm-AMM)
-  pm-AMM Predict GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y (external)
-```
-
-### 3.1 Why `desk_router` exists
-- **Atomicity.** One instruction can open the perp leg and buy protection, so they succeed or fail together.
-- **An on-chain max-loss record.** `EventTrade.max_loss` is written before execution, and the router refuses any path whose debit is greater than `max_loss`.
-- **Self-custody.** The positions belong to the user. The user is the authority, and keepers act only through **delegation** limited to close/settle. Phoenix supports this with `buildDelegateTrader` (`newPositionAuthority`), and the sim mirrors it.
-
-### 3.2 Repo layout (monorepo, pnpm + Turborepo)
-```
-desk.sol/
-  brand.md  PRD.md
-  programs/            # Anchor workspace
-    desk_router/
-    desk_perp_sim/
-  packages/
-    sdk/               # @desk/sdk: TS client for router + sim, generated with Codama
-    venues/            # PerpVenue + ProtectionVenue interfaces and adapters
-    quote/             # pure quoting math (unit-tested)
-    shared/            # types, zod schemas, constants (mints, program IDs)
-  services/
-    api/               # Fastify REST + WS
-    workers/           # BullMQ or cron workers
-  frontend/            # Next.js app (landing page built; app screens are Phase F)
-  deploy/
-    api/               # Vercel entrypoint for desk-api + /cron/* workers
-  brand-assets/        # brand board + photography
-  scripts/             # devnet bootstrap, seed, e2e simulation
-  infra/               # docker-compose (postgres, redis), env templates
-```
-
----
-
-## 4. Tech stack (decided)
-
-| Layer | Choice | Why |
+| Built (v1) | Where | v2 use |
 |---|---|---|
-| Programs | Anchor (latest stable), Rust | pm-AMM is Anchor, and it lets us CPI with its IDL |
-| Program tests | LiteSVM + Anchor tests; Surfpool for mainnet-fork checks later | fast and deterministic |
-| Client generation | Codama, from the Anchor IDLs | typed TS clients |
-| TS chain client | `@solana/kit`, with `@solana/web3-compat` at the boundaries that need `@pm-amm/sdk` (web3.js plus Anchor) | |
-| pm-AMM | `@pm-amm/sdk` (`PmAmmClient.fromProvider`) and the Predict program | |
-| Phoenix (mainnet adapter) | `@ellipsis-labs/rise` and the REST `/v1/ix/*` builders | |
-| Prices | Phoenix mainnet mark price (`/v1/markets/stats/latest`), relayed on-chain by price-relay for the devnet sim; Pyth pull path kept for when a key exists (R5) | |
-| API | Node 22, Fastify, zod, Postgres + Drizzle, Redis | |
-| Hosting | Vercel Hobby (free, serverless): web + API functions; Neon Postgres, Upstash Redis; cron-job.org + GitHub Actions ping `/cron/*` | decided 2026-12-05, `docs/deploy-vercel.md` |
-| Frontend | Next.js App Router, Tailwind, shadcn/ui, wallet-standard (`@solana/react-hooks` / ConnectorKit) | |
+| `desk_perp_sim` (devnet, relay-priced, isolated per position, liquidation pays ≤ margin) — `FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba` | `programs/desk_perp_sim` | Perp leg of refunded trades. **Add** commodity and FX markets (R10). No program change expected. |
+| `desk_router` (atomic perp + pm-AMM open, balance-checked cap, escrowed YES/NO, permissionless claim, keeper close, liquidate, force-close) — `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE`, Config `GJ7qowxRfoDSYnzUByV4z1TQ7vpkKzPYdfQHGxeWPR81` | `programs/desk_router` | **Extend** (upgrade, same ID): `HourBook` account, Hourly positions, refund-level check (§5). Existing event-trade instructions stay. |
+| Price relay (`post_prices`, oracle key; open txs carry their own price post) | `services/workers/src/price-relay.ts`, `/trades/build` | Settlement source for every Hourly and refund market. Cron tick posts at least every minute for symbols with live hours. |
+| pm-AMM adapter (`PmAmmVenue`: createMarket, quoteBuyYes, buildBuyYes, resolve, buildClaim; vendored `quoteSwap`) | `packages/venues/src/pmamm*.ts` | Add `buildBuyNo`, `buildWithdrawLiquidity`, `buildRedeemPair`, `buildClaimLpResiduals`. |
+| Quote engine (`M + P + fees ≤ max_loss`, property-tested) | `packages/quote` | Add `quoteHourly` and `quoteRefunded` (§3). |
+| Workers on one tick (market-creator → snapshots → keeper → resolver → claimer → invariant-checker), liquidator, calendar-sync, market-sync | `services/workers` | Add hour jobs (§6.3). Calendar-sync now only **marks busy hours**. |
+| API (Fastify, zod contract, `/openapi.json`, `deskApi` client), WS `/live`, `/cron/*`, geofence | `services/api`, `packages/shared`, `packages/sdk` | Add `/hours`, `/hourly/*`, `/refunded/*` (§7). |
+| Serverless hosting plan (Vercel Hobby, Neon, Upstash, cron-job.org every minute) | `docs/deploy-vercel.md` | Unchanged. The one-minute tick is the settlement clock (see §3.4). |
+| Frontend (app shell, wallet-standard, add funds, moment page, trade sheet, live, result card, your trades) | `frontend/` | Rework: timeline home, Hourly sheet, refunded sheet; reuse shell, live and result screens (§8). |
+| Measured facts: open ≈ 731k CU and 570 B with ALT; pm-AMM swap ≈ 370k CU (655k in a full send); ~$5,000 seed keeps a $50 buy < 10% impact at open | `docs/tx-size.md`, `docs/pm-liquidity.md` | Budgets for §3.4 and §5.4. |
 
 ---
 
-## 5. Backend specification
+## 3. The two products, made precise
 
-### 5.1 Data model (Postgres)
-- `moments(id, ticker, kind[EARNINGS], event_ts, window_open_ts, window_close_ts, expected_move_bps, rule_text, price_source, status[UPCOMING|OPEN|LIVE|CLOSED|RESOLVED])`
-- `protection_markets(id, moment_id, direction[GAP_UP|GAP_DOWN], threshold_bps, pm_market_pubkey, end_ts, seeded_usdc, resolution[YES|NO|null], resolution_tx, evidence_json)`
-- `event_trades(id, user_pubkey, moment_id, side, max_loss, margin, premium, notional, leverage, router_trade_pda, perp_position_ref, yes_tokens, state, open_tx, close_tx, claim_tx, realized_pnl, created_at, settled_at)`
-- `reference_prices(moment_id, kind[OPEN|CLOSE], price, source, slot, ts)`
-- `audit_log(entity, entity_id, action, payload, tx, ts)`
+### 3.1 Hourly (Up/Down for one hour)
 
-### 5.2 Interfaces (`packages/venues`)
-```ts
-interface PerpVenue {
-  markets(): Promise<PerpMarket[]>;                     // symbol, maxLeverage, tickSize, isolatedSupported
-  markPrice(symbol: string): Promise<number>;
-  buildOpenIsolated(p: { authority; symbol; side: 'UP'|'DOWN'; marginUsdc: bigint; leverage: number;
-                         delegate: PublicKey }): Promise<Instruction[]>;
-  buildClose(p: { authority; positionRef }): Promise<Instruction[]>;   // reduce-only / full close
-  position(ref): Promise<{ size; entry; mark; unrealizedPnl; margin; liqPrice }>;
-}
-interface ProtectionVenue {
-  createMarket(p: { name; endTs; initialPriceBps; seedUsdc }): Promise<PublicKey>;
-  quoteBuyYes(market, usdcIn: bigint): Promise<{ yesOut: bigint; feeUsdc: bigint }>;
-  buildBuyYes(p: { user; market; usdcIn; minYesOut }): Promise<Instruction[]>; // one swap(usdcToYes)
-  resolve(market, side: 'yes'|'no'): Promise<Signature>;
-  buildClaim(p: { user; market }): Promise<Instruction[]>;
-}
+**3.1.1 Inputs:** `symbol`, `side` (`UP` | `DOWN`), `amount_usd` (presets $5, $10, $20, $50; custom 1–250).
+
+**3.1.2 The hour market.** One pm-AMM binary market per symbol per hour.
+- Question (published rule): *"Will {SYMBOL}'s Phoenix mark price at {HH+1}:00:00 UTC be above its Phoenix mark price at {HH}:00:00 UTC?"* YES = Up, NO = Down. A tie resolves NO.
+- **Reference prices** (both ends): the first relayed Phoenix mark posted on-chain at or after the boundary, if posted within 60 s; otherwise the last one posted before the boundary. The relay post's Phoenix `timestamp_ms` and mainnet slot go in the evidence (v1 rule, `SNAPSHOT_LATE_S`).
+- **Weekend / closed-session hours** (R7): same rule; the price is Phoenix's internal price. Rule text adds "During {session} closures this is Phoenix's order-book price, bounded ±{bound}% from the last session price."
+- **Reopen hour** (the hour containing Sun 20:00 ET for equities, Sun 18:00 ET commodities, Sun 17:00 ET FX): tradable, labelled, rule notes the snap (R8).
+- Created at **HH:00 by the tick** with `end_ts = HH+1:00:00`, `initial_price_bps = 5000`, seeded with `HOURLY_SEED_USD` from the LP key, and its open price posted **in the same transaction** (price post + `initialize_market` + `deposit_liquidity`).
+
+**3.1.3 Taking a side.** Router instruction `take_hour` (§5.2): swaps `amount` USDC → YES (Up) or → NO (Down) into an escrow owned by an `HourPosition` PDA, so payout needs no user signature (v1 escrow pattern). `min_out` from the vendored `quoteSwap` with the 2% fee.
+- Shown: price per side (e.g. Up 0.52), "If you're right: $X" = tokens out × $1.
+- Debit = `amount` exactly. **What you can lose = amount.**
+
+**3.1.4 Trading cutoff = our liquidity leaves at T−120 s.** pm-AMM swaps are allowed to the last second (R13), so bots could trade against near-certain outcomes. At `end_ts − 120 s` the `lp-withdrawer` job calls `withdraw_liquidity` for all our shares (returns YES+NO), then `redeem_pair` on the matched amount (→ USDC). Any unmatched side is held to `claim_winnings` after resolution. The API stops quoting at T−180 s; the router refuses `take_hour` after `end_ts − HOURLY_CUTOFF_S` (default 180). Direct swaps after that hit an empty pool.
+
+**3.1.5 Settlement.** After `end_ts`: resolver resolves YES/NO from the two reference prices (evidence JSON, as v1). `claim_hour` (permissionless) claims into the escrow and forwards every unit to the user; the claimer job runs it for all positions.
+
+### 3.2 Refunded trades (leverage with a refund if liquidated)
+
+**3.2.1 Inputs:** `symbol`, `side`, `amount_usd` (total debit; presets $20, $50, $100; custom 10–250). **Leverage is set by the desk** so that your liquidation price is the hour's refund level (below), and shown before signing. *(brand.md §4 lists 2×/5×/10× presets; see decision D3 in §11.)*
+
+**3.2.2 The refund levels.** For each symbol and hour, the hour's open price `S0` defines two **touch levels**:
+- `down_level = S0 × (1 − d)` (refund for **Up** trades), `up_level = S0 × (1 + d)` (refund for **Down** trades).
+- `d` per symbol from config (`REFUND_DISTANCE_BPS`), proposal: NVDA 400, TSLA 500, MU 500, SKHY 600, GOLD 250, WTIOIL 350, USDJPY 60. **Off-hours:** `d` must be < the session bound (R8) or the level can never touch; the worker uses `min(d, 0.8 × bound)` when the session is closed.
+- **Touch rule** (published): *"YES if any relayed Phoenix mark price for {SYMBOL} posted on-chain between {HH}:00:00 and {HH+1}:00:00 UTC is at or below {down_level}"* (mirror for up). These are the **same price posts the sim liquidates on**, which is what makes I2 provable (3.2.4).
+
+**3.2.3 Sizing (pure, `quoteRefunded`).** Given entry mark `E` (fresh relay post in the same tx), the sim's `mm` (maintenance as a fraction of notional) and `max_leverage`:
+1. Distance from entry to the level: `x = (E − down_level) / E` (Up) or `(up_level − E) / E` (Down). Refuse if `x ≤ mm + ε` ("Too close to this hour's refund level. Next hour opens at …").
+2. Leverage so that the sim's liquidation price is **at or beyond** the level: `L = floor_to_bps( 1 / (x + mm) )`, capped at `max_leverage`. If capped, the liquidation price sits further away than the level, which is still safe for I2.
+3. Refund size `R` (YES tokens) = `REFUND_SHARE` (default 60%) of margin `M`.
+4. Premium `P` = USDC to buy `R` YES on the touch market (vendored `quoteSwap`, 2% fee inside `P`).
+5. Solve `M + P + fees ≤ amount` (reuse v1 engine; fees = sim taker open + close + network).
+6. Output: `L`, `M`, `notional`, `liq_price`, `level`, `R`, `P`, `refund_if_liquidated = R`, quote expiry 15 s.
+- Shown: "Refund if liquidated: $R (refund cost $P)", "Liquidation price: $liq", "Leverage: L×".
+
+**3.2.4 Why "liquidated ⇒ refunded" holds (I2).** The sim liquidates a long only when a relayed price ≤ `liq_price` is on-chain, and the router enforces `liq_price ≤ down_level` at open (§5.2, computed from the sim position's entry, leverage and `mm_bps`). So any liquidation implies a posted price ≤ `down_level` inside the hour, so the touch market resolves YES and the escrowed YES tokens pay `R`. (The converse, touch without liquidation, simply pays the user and keeps the trade open.) The invariant checker verifies I2 on every settled trade.
+
+**3.2.5 Window.** A refunded trade lives **within one hour**: the keeper closes it at `end_ts` (v1 `close_event_trade` / `force_close`, `window_close = end_ts`). The UI offers "Open again for next hour" on the result. Refunded trades open until `end_ts − REFUND_CUTOFF_S` (default 600, so the touch market has ≥ 300 s left, R13).
+
+**3.2.6 Touch markets are created lazily.** The first refunded-trade quote for a symbol/hour/side triggers `POST /refunded/prepare` (server-signed by the market-creator key): `initialize_market(end_ts = HH+1:00, initial_price_bps = touch prior)` + `deposit_liquidity(REFUND_SEED_USD)` + writes the level into the `HourBook`. The user's build waits for it (≈ 2–5 s). Initial price = model probability of touching `d` in the remaining time (Brownian estimate from the symbol's hourly σ, floored at 1%).
+
+### 3.3 Busy hours (events, folded in)
+v1's calendar-sync keeps running. It no longer creates event markets; it marks hours: earnings (report hour and the next session open), Fed, CPI, jobs. A busy hour gets a label and a larger `HOURLY_SEED_USD` multiplier. v1 event trades stay in the code behind `EVENTS_ENABLED=false`.
+
+### 3.4 Market count, rent and the settlement clock
+- Markets per day = `24 × hourly_symbols` + touch markets actually used (≤ `24 × 2 × refund_symbols`). At ~0.045 SOL each (R13, unconfirmed), 5 Hourly symbols = 120 markets/day ≈ **5.4 SOL/day** before touch markets. Devnet SOL is hand-funded (faucet.solana.com), so **v2 starts with 3 Hourly symbols** (`HOURLY_SYMBOLS=NVDA,GOLD,SKHY`; 72/day ≈ 3.2 SOL/day) and adds WTIOIL, USDJPY when funding allows. Open question Q1: can market accounts be closed to reclaim rent.
+- The serverless tick runs every minute, so: hour creation lands at HH:00–HH:01; price posts are ≥ 1/min while any hour is live; liquidations act on the next post. All rules are written against **posted** prices, so the minute granularity is part of the rule, not an error.
+
+### 3.5 Lifecycle states
+- Hour: `SCHEDULED → OPEN (created, seeded) → CUTOFF (T−180 s) → LP_WITHDRAWN (T−120 s) → ENDED → RESOLVED → LP_RECLAIMED`.
+- Hourly position: `OPEN → RESOLVED → PAID`.
+- Refunded trade: v1 states (`Open → PerpClosed | ProtectionClaimed → Settled`), with `window_close = end_ts`.
+
+---
+
+## 4. Architecture (delta on v1)
+
 ```
-- `SimPerpVenue` targets `desk_perp_sim` (devnet). `RisePerpVenue` targets Phoenix REST:
-  - `POST /v1/ix/place-isolated-market-order` with `authority, symbol, side, quantity|numBaseLots, transferAmount, targetLeverage, isReduceOnly, flightBuilderAuthority, flightFeeCollectorTrader`
-  - the REST route returns `{data, keys, programId}[]`, which we convert to instructions.
-- `PmAmmVenue` follows the program as deployed (checked 2026-12-04 against `@pm-amm/sdk@0.2.0`): there is no `mint_pair` or `swap_yes_no`. Buying YES is one `swap(usdcToYes, amount_in, min_output)` instruction, which needs the user's YES and NO ATAs plus the protocol-DAO and creator collateral ATAs (the fee lands there). The swap alone uses about 370k CU, so it runs with a 1.4M CU limit. Quotes use the vendored `quoteSwap` helper (`packages/venues/src/pmamm-quote.ts`), which accrues to `now` and includes the 2% fee, never hand-written math.
+                ┌───────────── Frontend (Next.js) ─────────────┐
+                │ Timeline · Hourly sheet · Refunded sheet ·    │
+                │ Live · Result · Your trades                   │
+                └───────────────▲──────────────┬────────────────┘
+                                │ REST + WS    │ signs (wallet-standard)
+┌───────────────────────────────┴──────────────▼────────────────────────┐
+│ desk-api: + /hours · /hourly/quote|build · /refunded/quote|prepare|   │
+│   build · (v1 /trades/*, /live, /status, /resolutions, /cron/* kept)  │
+├──────────────┬──────────────────┬──────────────────┬──────────────────┤
+│ PerpVenue    │ ProtectionVenue  │ PriceFeed        │ Store (Postgres) │
+│ (sim/rise)   │ PmAmmVenue +LP   │ Phoenix relay    │ + hours,         │
+│              │ ops              │                  │ hour_positions   │
+├──────────────┴──────────────────┴──────────────────┴──────────────────┤
+│ /cron/tick: price-relay → hour-creator → lp-withdrawer → snapshots →  │
+│  liquidator → keeper → hour-resolver → claimer → lp-reclaimer →       │
+│  invariant-checker · hourly: calendar-sync (busy hours) · daily:      │
+│  market-sync (+ commodities, FX)                                      │
+└───────────────────────────────────────────────────────────────────────┘
+On-chain (devnet): desk_perp_sim (unchanged program, more markets) ·
+  desk_router v2 (upgrade: HourBook, HourPosition, take_hour, claim_hour,
+  open_refunded_trade) · pm-AMM Predict (external)
+```
 
-### 5.3 Quote engine (`packages/quote`, pure)
-- Inputs: `max_loss`, `side`, `expected_move_bps`, `mark`, `max_leverage`, `maintenance_margin_bps`, protection pool state, fee schedule, and config (`k`, premium share, gap threshold).
-- Steps:
-  1. Compute `P` from the premium share, then the YES tokens (`yesOut`) that `P` buys.
-  2. Compute `M = max_loss − P − fees_est`.
-  3. Leverage `L = min(max_leverage, 1 / (k × move + mm))`.
-  4. `notional = M × L`.
-  5. Compute `upside_est` and `liq_price`.
-- Output: `Quote{ id, max_loss, M, P, L, notional, yesOut, upside_est, liq_price, expires_at (15 s) }`.
-- Property tests:
-  - `M + P + fees ≤ max_loss` for all inputs.
-  - The liquidation distance is greater than `k × move`.
+The "vault" in brand.md is, in v2, **the LP key's positions across all hour and touch markets**, tracked as one P&L in the database (`vault_ledger`). An on-chain vault program is phase 3.
 
-### 5.4 API (`services/api`)
+---
+
+## 5. On-chain changes
+
+### 5.1 `desk_perp_sim`
+No code change planned. market-sync initialises `GOLD`, `SILVER`, `WTIOIL`, `COPPER`, `USDJPY`, `EURUSD`, `GBPUSD` with Phoenix parameters (max leverage = first tier, `mm_bps = maintenanceBps / maxLeverage`, taker fee). **Check** that the symbol length fits `SimMarket.symbol` and that `post_prices` accepts USDJPY's scale (price ≈ 150, e8 fixed point).
+
+### 5.2 `desk_router` v2 (program upgrade, same ID)
+New accounts:
+- `HourBook` PDA `["hour", symbol, hour_start_ts]`: `symbol, hour_start, end_ts, open_e8, open_slot, updown_market, down_level_e8, up_level_e8, touch_down_market (default = none), touch_up_market, session_flags (closed, reopen, busy), bump`. Written only by `Config.market_creator`.
+- `HourPosition` PDA `["hpos", user, hour_book, nonce]`: `user, hour_book, side, amount, tokens, debit, payout, state, opened_at, settled_at, bump`. Owns YES/NO escrow ATAs.
+- `Config` gains `hourly_cutoff_s: u32`, `refund_cutoff_s: u32`, `max_hour_amount: u64`.
+
+New instructions:
+- `init_hour_book(args)` — market_creator only; checks `updown_market.authority == market_creator`, `end_ts == hour_start + 3600`, mint.
+- `set_touch_market(dir, market, level_e8)` — market_creator only, once per direction, `market.end_ts == end_ts`.
+- `take_hour(nonce, side, amount, min_out)` — `now < end_ts − hourly_cutoff_s`, `amount ≤ max_hour_amount`; CPI pm-AMM `swap(usdcToYes | usdcToNo)` into escrow; balance check `debit ≤ amount`; emit `HourTaken`.
+- `claim_hour()` — permissionless after resolution; CPI `claim_winnings`, forward all to user, close escrows; emit `HourPaid{payout}`.
+- `open_refunded_trade(args)` — wraps v1 `open_event_trade` with: `pm_market == hour_book.touch_{dir}_market`, `window_close == hour_book.end_ts`, `now < end_ts − refund_cutoff_s`, and the **refund-level check**: from the sim position just opened (entry `E`, leverage, `mm_bps`), compute `liq = E × (1 − 1/L + mm)` (long) / `E × (1 + 1/L − mm)` (short) with checked integer math, require `liq ≤ down_level` (long) / `liq ≥ up_level` (short). Moment ID = `{SYMBOL}-{YYYYMMDDHH}`.
+- v1 instructions unchanged; keeper `close_event_trade` at `end_ts` serves refunded trades.
+
+Security: same rules as v1 (checked math, pinned program IDs, no arbitrary CPI, router holds nothing after return). **LiteSVM tests**: cutoff enforced; take/claim roundtrip; refund-level check rejects a leverage whose liquidation price is inside the level; I2 property test (random price paths through the sim: every liquidation coincides with a posted price beyond the level).
+
+### 5.3 pm-AMM usage (no changes to the external program)
+Per hour market: `initialize_market` + `deposit_liquidity` (creator), user `swap` via router, `withdraw_liquidity` + `redeem_pair` at T−120 s, `resolve_market` after `end_ts`, `claim_winnings` (users via router, LP directly), `claim_lp_residuals` for anything left.
+
+### 5.4 Transaction budget
+- `take_hour`: price post + router CPI swap (≈ 370k CU in the swap) — target ≤ 600k CU, 1 signature (+ oracle co-sign as in v1).
+- `open_refunded_trade`: v1 open (731k CU, 570 B with ALT) + the level check (small). ALT per **symbol** (markets change hourly, so the ALT holds the static set: programs, mint, sim market, vaults; hour accounts are added per tx). **Check** the size with two fresh pm-AMM markets not in the ALT; fallback = per-hour ALT created by hour-creator.
+- Hour creation: price post + `initialize_market` + `deposit_liquidity` + `init_hour_book` — **check** it fits one tx; fallback two txs (market, then book).
+
+---
+
+## 6. Backend changes
+
+### 6.1 Data model (Drizzle, migration `0002_hours`)
+- `hours(id, symbol, hour_start, end_ts, session[OPEN|CLOSED|REOPEN], busy_label, open_price_e8, open_post_tx, close_price_e8, close_post_tx, updown_market, hour_book_pda, down_level_e8, up_level_e8, touch_down_market, touch_up_market, state, resolution_updown, resolution_touch_down, resolution_touch_up, evidence_json)`
+- `hour_positions(id, user_pubkey, hour_id, side, amount, tokens, pda, open_tx, claim_tx, payout, state)` (chain is source of truth, as v1)
+- `price_posts(symbol, market, price_e8, phoenix_ts, mainnet_slot, tx, devnet_slot, block_time, seq, applied)` — **every** `post_prices` entry that landed (relay rounds and the posts inside user txs), indexed from the oracle key's finalized signatures; `applied` mirrors the program (newer `publish_ts` than the market's last applied one). Built in V1 as migration `0001_v2_markets` with `indexer_cursors` and `symbols.asset_class`.
+- `vault_ledger(market, kind[SEED|WITHDRAW|REDEEM|CLAIM|RESIDUAL|FEE], usdc_delta, tokens_json, tx, ts)`
+- v1 tables unchanged; `event_trades` also holds refunded trades (moment = hour id).
+
+### 6.2 Packages
+- `packages/quote`: `quoteHourly({poolState, side, amount})`, `quoteRefunded({E, mm, maxLev, level, refundShare, touchPool, fees, amount})`, `touchPrior({σ_hour, d, remaining_s})`. Property tests: `debit ≤ amount`; `liq` beyond level for all inputs; refusal when `x ≤ mm + ε`.
+- `packages/venues`: `PmAmmVenue.buildBuyNo`, `buildWithdrawLiquidity`, `buildRedeemPair`, `buildClaimLpResiduals`, `lpShares(market)`. `RisePerpVenue.liquidationPrice(authority, subaccount, symbol)` from trader state (R12).
+- `packages/shared`: zod schemas `HourView`, `HourlyQuote`, `RefundedQuote`, `HourPositionView`; regenerate `docs/openapi.json`.
+
+### 6.3 Workers (added to `/cron/tick`, idempotent, Redis-locked)
+1. **price-relay**: posts every Hourly symbol at least once per tick while an hour is live (v1 relay, wider symbol set). **price-indexer** (built, V1) writes every landed post to `price_posts`: it walks the oracle key's signatures, so posts carried inside user txs are caught too. Resolution and the I2 check read only `applied` rows, which are exactly the prices the sim liquidated on.
+2. **hour-creator**: at/after HH:00, for each `HOURLY_SYMBOLS` symbol without a book: one tx = price post + `initialize_market` + `deposit_liquidity(HOURLY_SEED_USD × busy multiplier)` + `init_hour_book`. Computes session flags from Phoenix session times (R7; Phoenix `calendarUri` already used by v1 calendar-sync).
+3. **lp-withdrawer**: at `end_ts − 120 s` for every hour and touch market: `withdraw_liquidity(all shares)` → `redeem_pair(min(yes,no))`. Ledger entries.
+4. **liquidator / keeper**: v1 jobs; keeper closes refunded trades at `end_ts`.
+5. **hour-resolver**: after `end_ts`: Up/Down from the boundary posts (3.1.2); touch markets from `price_posts` in the hour vs level (3.2.2); `resolve_market`; evidence JSON lists the posts used with their txs.
+6. **claimer**: `claim_hour` for Hourly positions; v1 `claim_protection` for refunds.
+7. **lp-reclaimer**: `claim_winnings` on the LP's leftover winning side + `claim_lp_residuals`. Ledger entries.
+8. **invariant-checker**: I1, I2, I3 (§1) + **vault report** (fees earned vs LP P&L per hour, per symbol, weekend vs weekday) to `/invariants` and alerts.
+9. **calendar-sync** (hourly): busy-hour labels only.
+10. **market-sync** (daily): + commodities and FX (R10).
+
+### 6.4 Configuration (env, all with defaults)
+`HOURLY_SYMBOLS=NVDA,GOLD,SKHY` · `REFUND_SYMBOLS=NVDA,GOLD,SKHY` · `HOURLY_SEED_USD=500` (devnet) · `BUSY_SEED_MULTIPLIER=3` · `REFUND_SEED_USD=300` · `REFUND_DISTANCE_BPS=NVDA:400,GOLD:250,SKHY:600,...` · `REFUND_SHARE_BPS=6000` · `HOURLY_CUTOFF_S=180` · `REFUND_CUTOFF_S=600` · `LP_WITHDRAW_LEAD_S=120` · `MAX_HOUR_AMOUNT_USD=250`.
+
+---
+
+## 7. API (added; v1 routes stay)
+
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/moments?week=` | Calendar: moments with expected move, rule and status |
-| GET | `/moments/:id` | Detail, rule text, protection markets, live price |
-| POST | `/quote` | `{moment_id, side, max_loss}` → Quote |
-| POST | `/trades/build` | `{quote_id, user}` → unsigned v0 tx (base64) plus `trade_id` |
-| POST | `/trades/:id/submitted` | `{signature}`: the client reports the tx; the server confirms it |
-| GET | `/trades?user=` | The user's trades, with state |
-| GET | `/trades/:id` | Detail, including the result-card payload |
-| GET | `/trades/:id/card.png` | Shareable result card (OG image; rendered after brand assets) |
-| WS | `/live?symbols=&trade=` | Prices every 2 s and the trade's state when it changes (`LiveMessage`) |
-| GET | `/health`, `/invariants`, `/status`, `/resolutions`, `/openapi.json` | Ops, public status and resolver log, contract |
-| GET/POST | `/cron/tick`, `/cron/calendar`, `/cron/markets` | Serverless workers (Bearer `CRON_SECRET`) |
+| GET | `/hours?symbols=&from=&to=` | Timeline: current + upcoming hours per symbol, session label, busy label, open price, live price, Up/Down prices, cutoff time, rule text |
+| GET | `/hours/:id` | Detail: rule, evidence when resolved, touch levels and markets, pool state |
+| POST | `/hourly/quote` | `{hour_id, side, amount}` → `HourlyQuote{price, tokens_out, if_right, min_out, expires_at}` |
+| POST | `/hourly/build` | `{quote_id, user}` → unsigned v0 tx (oracle-co-signed price post + `take_hour`), `position_id` |
+| POST | `/refunded/quote` | `{hour_id, side, amount}` → `RefundedQuote{leverage, margin, notional, liq_price, level, refund, refund_cost, expires_at}` or `{tradable:false, reason}` |
+| POST | `/refunded/prepare` | `{hour_id, side}` → creates the touch market if missing (server-signed); idempotent |
+| POST | `/refunded/build` | `{quote_id, user}` → unsigned v0 tx (price post + `open_refunded_trade`), `trade_id` |
+| POST | `/positions/:id/submitted` | `{signature}` (Hourly; refunded trades keep `/trades/:id/submitted`) |
+| GET | `/positions?user=` | Hourly positions + refunded trades in one list |
+| WS | `/live?symbols=&hour=&position=` | + Up/Down prices and countdown for the hour |
+| GET | `/vault` | Public vault report (fees, LP P&L, per symbol, weekend split) |
 
-The server **never signs for the user**. It builds the transaction and the wallet signs it.
-
-### 5.5 Workers
-0. **market-sync** (daily). Mirrors Phoenix's market list and parameters (`/v1/view/exchange/markets`, `/v1/market/{symbol}/stats/latest`) into the database and into `desk_perp_sim` (`init_market` / `update_market`). Mapping: max leverage = first leverage tier; maintenance (bps of notional) = `maintenanceBps / maxLeverage`; taker fee rounded up to whole bps. It also maps each symbol to its Pyth feed ID. A symbol without a Pyth feed is hidden, not faked.
-1. **calendar-sync** (every 6 hours). Pulls earnings dates (date, before or after market, confirmed or estimated) for every synced symbol from an `EarningsProvider` interface. **Every source is free and needs no key:**
-   - **Primary: the Nasdaq public earnings calendar.** `GET https://api.nasdaq.com/api/calendar/earnings?date=YYYY-MM-DD`, called once per day for the next 56 days and filtered to our symbols. It gives the date and whether results come before or after the market. It needs a browser-like User-Agent, it's unofficial, and responses are cached.
-   - **Confirmation: SEC EDGAR**, which is free and official. Call `https://data.sec.gov/submissions/CIK##########.json` per company, with a descriptive User-Agent and at most 10 requests per second. It's used to detect the 8-K earnings filing and confirm that results were released.
-   - **Optional upgrade:** the Alpha Vantage `EARNINGS_CALENDAR` free tier, with a free key and one call per day. It isn't needed for launch.
-   - **Expected move:** computed in-house from free history.
-     - Pyth Benchmarks gives historical prices (`https://benchmarks.pyth.network`) for each symbol's last 8 earnings reactions.
-     - Expected move = the median absolute move from the close before the report to the next open, blended with recent realized volatility.
-     - No implied volatility, because no free source has it. Estimated dates are labelled as estimated in the UI, and trading opens only once a date is confirmed. It then computes the windows:
-   - `open = event − 24h`
-   - `close = next regular session open + 30 min` (this setting is configurable)
-2. **market-creator.** At T−48h, creates the `GAP_UP` and `GAP_DOWN` pm-AMM markets per moment (`createMarket`, `endTs = window_close + buffer`) and seeds liquidity. It stores the pubkeys and publishes the rule text **before** trading opens.
-3. **keeper.** At `window_close`, closes every OPEN perp leg through the delegated authority. It retries with backoff, and the router's `force_close` is permissionless after `window_close + grace`.
-4. **resolver.** Reads `reference_prices` (the relayed Phoenix price on devnet, with its Phoenix timestamp and mainnet slot), applies the rule, and calls `resolveMarket(market, yes|no)`. It writes the evidence JSON and links it publicly.
-5. **claimer.** Calls `claim_winnings` for each user's YES tokens through the router. Claims settle to the user's ATA.
-6. **invariant-checker.** For each SETTLED trade, asserts `−realized_pnl ≤ max_loss` and alerts on any breach (brand.md §12 requires 100%).
-7. **sim-oracle-driver (devnet only).** It can replay a scripted "earnings gap" on a sim price feed for demos and e2e tests, so the devnet loop doesn't depend on real earnings timing.
-8. **price-relay (devnet).** Posts the Phoenix mark price with `post_prices`, 15 markets per transaction, signed by the `oracle` key. A price older than 60 s pauses the market on-chain. **Serverless (E4):** no loop. Each open carries its own oracle-signed price post, and `/cron/tick` relays before the jobs that need a price. The 20 s loop (`pnpm --filter @desk/workers price-relay`) remains for the Docker path.
+Same rules as v1: the server never signs for the user (only the oracle price post and the market-creator `prepare` tx); geofence US/UK/CA (451); every response has `tradable` + plain-English `reason`.
 
 ---
 
-## 6. On-chain programs
+## 8. Frontend changes (`frontend/`)
 
-### 6.1 `desk_perp_sim` (devnet only; mirrors the Phoenix isolated-subaccount semantics)
-- Accounts:
-  - `SimMarket{symbol, oracle, max_leverage, mm_bps, taker_fee_bps}`
-  - `SimPosition{owner, delegate, market, side, size, entry, margin}`, one PDA per trade
-  - `Vault` (mUSDC)
-- Instructions:
-  - `init_market`
-  - `open_isolated(margin, leverage, side)`
-  - `close(reduce_only)`, which only the owner or delegate can call
-  - `liquidate`, which is permissionless when the margin ratio falls below `mm` and pays out **at most `margin`** (the cap)
-  - `set_price_override` (admin, devnet only, for scripted gaps)
-- Price, in order: the override when set (devnet only, impossible on a config initialised with `allow_override = false`); else the market's `price_source`: the relayed price posted by `config.oracle_authority` with `post_prices`, or a Pyth pull `PriceUpdateV2` account. Both expire after 60 s.
-- Counterparty: an LP vault that we seed with mUSDC. Losses are capped at `margin` by construction.
+Per the owner's standing instruction: **no automated frontend or browser tests**; changes are reported as untested and checked manually.
 
-### 6.2 `desk_router`
-- `EventTrade` PDA, seeds `["trade", user, moment_id, nonce]`. Fields: `max_loss, margin, premium, side, perp_position, pm_market, yes_amount, state, window_close`.
-- `Config` PDA: admin, keeper authority, resolver authority, caps, and the allowed programs (sim or Phoenix, plus pm-AMM).
-- Instructions:
-  - `open_event_trade(args)`: checks `margin + premium + fee_buffer ≤ max_loss` and the caps. It CPIs `sim.open_isolated` with `delegate = router PDA`, then CPIs pm-AMM `swap(usdcToYes, premium, min_out)`. The swap alone uses about 370k CU, which counts against the 1.4M CU transaction limit. YES tokens go to the user's ATA. It records everything and emits `TradeOpened`.
-  - `close_event_trade()`: callable by the keeper or the user. It closes the perp leg and returns the margin plus P&L to the user.
-  - `force_close()`: permissionless after `window_close + grace`.
-  - `claim_protection()`: CPIs `claim_winnings` and sends the proceeds to the user.
-  - `mark_settled()`: called after both legs are done, and emits `TradeSettled{realized}`.
-- Security:
-  - Checked math everywhere.
-  - Program IDs are pinned in `Config`.
-  - No arbitrary CPI targets.
-  - The router never holds funds after the instruction returns.
-
-### 6.3 Mainnet path (adapter only, not deployed in v0)
-- On mainnet, `open` composes Phoenix instructions from the REST builders: register isolated subaccount, then deposit, then transfer collateral, then the isolated market order with `flightBuilderAuthority`. Delegation uses `buildDelegateTrader`. These instructions run alongside the pm-AMM instructions in the same v0 transaction. Phoenix can't take a CPI from the router without its `cpi` feature, so the router records the trade and a **pre/post balance check** enforces the cap.
-- Flight builder registration happens at `flight.phoenix.trade`, and the fee is set in bps at registration. Open items: the maximum bps, and the TS client field for builder authority.
-
-### 6.4 Transaction-size plan
-- Use a v0 transaction with an address lookup table per moment, which holds the market, mints, pools, vaults and programs. The market-creator worker creates the ALT.
-- If the transaction still exceeds 1232 bytes, split it in two: the perp leg first, then protection with `min_out`. If the second fails, the keeper unwinds the first. On devnet this case is a measured fallback, not the design.
+- **Home = Timeline** (`/app`): rows per symbol (logo, live price, this hour's open, Up/Down prices, countdown to cutoff), a strip of the next 6 hours, busy/weekend/reopen labels. Replaces the moment calendar as home; v1 moment pages stay reachable only when `EVENTS_ENABLED`.
+- **Hourly sheet** (`/app/h/[hourId]`): price chart for the hour with the open line, Up/Down, amount presets, "If you're right: $X", rule disclosure, "Take Up · $20" (Signal on the button).
+- **Refunded sheet** (same page, second tab "With leverage"): side, amount, shown leverage, liquidation price, **"Refund if liquidated: $60 (refund cost $3)"** with the refund number in Signal, cutoff notice.
+- **Live** (`/app/t/[id]`, reused): countdown to hour end, open line, refund level line, P&L; "Liquidated, refund lands at {end}" state.
+- **Result** (reused): brand.md §8 copy (win, loss, liquidated-and-refunded), "Next hour" CTA, share card.
+- **Your trades** (reused): both position kinds.
+- Copy pass against brand.md §8 words: no "bet", "insurance", "guarantee", "margin", "stake" in UI.
 
 ---
 
-## 7. Build plan, step by step
+## 9. Build plan (each step ends with a check)
 
-Each step ends with a **check** that must pass before the next step starts. Backend comes first. The frontend is Phase F, and it is blocked until brand assets arrive.
+### Phase V1: Markets for every hour (sim + data)
+- **V1.1** ✅ market-sync adds commodities and FX (R10). Passed 2026-12-05 (Saturday, all sessions closed): 59/59, max age 23 s, all within 1%. **Check:** `scripts/sim-check.ts` passes for 52 + 7 markets; GOLD, WTIOIL, USDJPY prices fresh and within 1% of Phoenix mark, including outside their sessions.
+- **V1.2** `price_posts` table + **price-indexer** (in `/cron/tick`, `services/workers/src/price-indexer.ts`). ~240 ms per tx on our RPC; capped at 120 txs per run. **Check:** one hour of posts for 3 symbols, ≥ 1/min, each with tx and Phoenix timestamp.
+- **V1.3** ✅ session model in `packages/shared/src/sessions.ts` (`hourSession`, `offHoursBoundBps`; ET helpers moved there and fixed for DST-change Sundays). An hour is REOPEN if a reopen falls in [start, end] (boundaries included, since a snap on a boundary moves that reference price), CLOSED if internal at any moment, else OPEN. Tests use the real Phoenix calendars; reopen instants match Phoenix's `nextMarketTransitionUtc`. **Check:** unit tests for Fri 19:59/20:01 ET, Sun reopen, daily commodity break, a US holiday.
 
-### Phase A: Foundations (days 1–2). ✅ Done 2026-12-04 (`33eddce`)
-- **A1.** ✅ Init the monorepo (pnpm, Turborepo, TS strict, ESLint, Prettier), `infra/docker-compose.yml` (Postgres 16, Redis 7) and `.env.example` with `RPC_URL=https://api.devnet.solana.com`, the program IDs, `MUSDC_MINT` and `PMAMM_PROGRAM_ID`.
-  - **Check:** `pnpm build` passes and `docker compose up` is healthy.
-- **A2.** ✅ `packages/shared`: constants, zod schemas for Moment, Quote and EventTrade, and the glossary types (from brand.md §15).
-- **A3.** ✅ Devnet keypairs: admin, keeper, resolver and LP. Write a `scripts/fund.ts` that airdrops SOL and calls the mUSDC faucet (once per hour per wallet; plan for it).
-  - **Check:** every key holds at least 2 SOL and at least 1,000 mUSDC.
-  - **Result:** passed with per-role SOL targets (admin 1, oracle 0.2, others 0.5); the public devnet airdrop is rate-limited, so SOL is funded by hand from faucet.solana.com. An `oracle` key was added in Phase C.
+### Phase V2: Router v2
+- **V2.1** `HourBook`, `HourPosition`, `take_hour`, `claim_hour`, `init_hour_book`, `set_touch_market`, `open_refunded_trade` (§5.2). **Check (LiteSVM with the devnet pm-AMM dump):** cutoff; take/claim roundtrip pays exactly tokens × $1; refund-level check; I2 property test over 1,000 random paths; v1 tests still 7/7.
+- **V2.2** upgrade on devnet (same ID), Config gains the new fields, regenerate Codama clients. **Check:** `scripts/router-bootstrap.ts` verifies on-chain values; v1 `e3-cycle.ts` still passes.
+- **V2.3** tx sizes (§5.4). **Check:** `take_hour` and `open_refunded_trade` each fit one tx; record in `docs/tx-size.md`.
 
-### Phase B: Protection venue (pm-AMM) integration (days 2–4). ✅ Done 2026-12-04 (`28212f2`)
-- **B1.** ✅ Install `@pm-amm/sdk`. Read the Predict IDL and the SDK README (the npm page returned 403, so fetch the package itself and check its exports). Pin the version.
-- **B2.** ✅ `PmAmmVenue`: `createMarket`, `quoteBuyYes`, `buildBuyYes`, `resolve` and `buildClaim`.
-  - **Check:** `scripts/pm-smoke.ts` creates a 10-minute market, buys YES, waits, resolves YES and claims on devnet. The balances reconcile to the 2% fee.
-  - **Result:** 9/9 on devnet. Buying YES is one `swap(usdcToYes)` and costs ~655k CU.
-- **B3.** ✅ Measure the price impact and fee for premiums from $5 to $50 at seed sizes from $500 to $5,000. Save the results as `docs/pm-liquidity.md`, which answers brand.md §16.3.
-  - **Result:** ~$5,000 seed per market keeps a $50 premium under 10% impact at window open (measured on one real market, scaled linearly).
+### Phase V3: Hour workers
+- **V3.1** hour-creator. **Check:** 3 symbols × 6 consecutive hours created within 60 s of HH:00, open price = the post in the same tx.
+- **V3.2** lp-withdrawer + lp-reclaimer + `vault_ledger`. **Check:** after resolution the LP key's USDC + claimable equals ledger total to the base unit; a direct swap after T−120 s fails for lack of liquidity.
+- **V3.3** hour-resolver (Up/Down + touch) with evidence. **Check:** resolutions match a replay of `price_posts`; tie → NO tested.
+- **V3.4** claimer + invariant-checker (I1–I3, vault report). **Check:** `/invariants` green on a 3-hour run.
 
-### Phase C: Perp venue (days 4–8). ✅ Done 2026-12-04 (`d914c44`), one item open in C2
-- **C1.** ✅ `desk_perp_sim` Anchor program (§6.1), with the price relay, Pyth pull integration and a price override.
-  - **Check (LiteSVM):** open, close and liquidation tests. Fuzz/property test: the loss is never greater than the margin.
-  - **Result:** 22/22 (8 unit/property, 14 LiteSVM incl. a 200-trade on-chain fuzz).
-- **C2.** ✅ Deploy to devnet and let market-sync initialise **every** Phoenix equity and ETF market that has a live Phoenix price, and run price-relay. Seed the LP vault so it can cover the configured open-interest cap across all markets.
-  - **Check (`scripts/sim-check.ts`):** the number of sim markets equals the number of Phoenix equity and ETF markets with a live price, every market has a fresh price (under 60 s old), and every price is within 1% of Phoenix's current mark.
-  - **Result:** passed (52/52 markets, max age 32 s). Program `FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba`.
-  - **Open:** LP vault funding. Per-market open-interest caps are not set yet and the vault holds 972 mUSDC; the program refuses any trade the vault can't reserve, so this is a capacity gap, not a safety one.
-- **C3.** ✅ `SimPerpVenue` adapter.
-  - **Check:** the smoke script opens a 10× UP position, moves the override by ±5%, closes it, and the P&L is correct.
-  - **Result:** 12/12 on devnet: +5% nets +$4.92, −5% nets −$5.08, exact to the base unit.
-- **C4.** ✅ `RisePerpVenue` adapter behind `PERP_VENUE=rise`. It uses read-only calls only: markets, mark price, and building the isolated-order instructions against mainnet. It does not send them. A unit test asserts the response is mapped to instructions correctly.
-  - **Result:** unit tests pass against the documented response shape. A live build needs a registered Phoenix mainnet trader; close, position reads and delegation are deliberately not implemented yet (§9 Q2).
+### Phase V4: Quotes and API
+- **V4.1** `quoteHourly`, `quoteRefunded`, `touchPrior` with property tests. **Check:** 20k seeded inputs, `debit ≤ amount`, `liq` beyond level always.
+- **V4.2** routes in §7, zod contract, `openapi:check`, `deskApi` client. **Check:** live against devnet: timeline for 3 symbols, quotes both products both sides, `prepare` idempotent, geofence 451.
 
-### Phase D: Router + quote engine (days 8–12). ✅ Done 2026-12-05
-- **D1.** ✅ `packages/quote` (§5.3), with property tests.
-  - **Result:** 9/9. 20k seeded random inputs: `M + P + fees ≤ max_loss` always, and the liquidation distance is strictly greater than `k × move` (exact rational check). Margin uses the whole budget to the base unit. The 2% pm-AMM fee is taken inside `P` by the swap, so it is reported as `pmFee` and not counted twice.
-- **D2.** ✅ `desk_router` (§6.2): CPI into the sim and pm-AMM.
-  - **Check (LiteSVM, with the pm-AMM program loaded from a devnet dump):**
-    - Open is atomic: if the pm-AMM leg fails, the whole transaction reverts.
-    - A cap violation is rejected.
-    - Only the delegate can close.
-    - `force_close` after grace works.
-  - **Result:** 7/7 in LiteSVM against the real pm-AMM binary dumped from devnet (`scripts/dump-fixtures.sh`, slot 511269300). Open ≈ 310k CU, claim ≈ 60k CU. Program ID `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` (not deployed yet).
-  - **Design as built:**
-    - The cap is a balance check: the router measures the user's USDC before and after both legs and refuses if more than `max_loss` left. After open the user can only receive.
-    - The perp position is owned by the user; the `EventTrade` PDA is its delegate. Payouts go straight from the sim to the user.
-    - The YES/NO tokens sit in ATAs owned by the `EventTrade` PDA (the trade escrow, §3), because `claim_winnings` needs the holder's signature. `claim_protection` is permissionless after resolution, forwards every unit to the user and closes the escrows. pm-AMM closes the YES/NO accounts itself on claim and sends their rent to the trade PDA; the router passes it on to the user.
-    - Only pm-AMM markets whose authority is `Config.market_creator` and whose collateral is the configured mint are accepted, and `window_close ≤ market.end_ts`.
-    - `mark_settled` is folded in: the trade becomes `Settled` and emits `TradeSettled{realized}` when the second leg finishes.
-    - Extra instructions: `liquidate_event_trade` (permissionless, via the router) and `sync_closed_position` (records a liquidation done on the sim directly; the payout is marked unknown on-chain and read from the sim's `PositionClosed` event by the invariant checker).
-- **D3.** ✅ Deploy the router to devnet and set Config (caps and allowed programs). Generate the TS clients with Codama into `packages/sdk`.
-  - **Result:** router deployed at `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` (slot 529474872, upgrade authority = admin). Config `GJ7qowxRfoDSYnzUByV4z1TQ7vpkKzPYdfQHGxeWPR81`: keeper = keeper key, market creator = resolver key (pm-AMM only lets a market's creator resolve it), sim and pm-AMM pinned, mUSDC, cap $250, force-close grace 30 min. `scripts/router-bootstrap.ts` is idempotent and checks the on-chain values.
-  - Clients: `node scripts/codama.mjs` generates `@solana/kit` 8 clients for both programs into `packages/sdk/src/generated`, exported as the `router` and `sim` namespaces. The router's `ConfigArgs` type is renamed `ConfigParams` in the client (it clashed with Codama's account encoder name). `@solana/kit` moved to 8.x in the sdk and scripts.
-- **D4.** ✅ ALT creation per moment, plus a tx-size measurement.
-  - **Check:** the open transaction is at most 1232 bytes with the ALT. Record the result.
-  - **Result:** 570 B with the moment ALT (1,032 B without), 731k CU on devnet. One transaction fits; the 2-tx fallback isn't needed. A real trade ran end to end on devnet (open, user close, resolve NO, keeper claims for the user; loss within max loss). Details in `docs/tx-size.md`. Builders live in `@desk/sdk` (`momentAccounts`, `momentLookupTableAddresses`, `buildCreateMomentLookupTable`, `buildOpenEventTrade`). Scripts confirm by polling (`scripts/lib/kit.ts`): kit's websocket confirmation hangs against the Helius devnet RPC.
+### Phase V5: End-to-end exit gate
+- **V5.1** `scripts/e2e-hours.ts`: 3 symbols × 3 short hours (test mode: 10-minute "hours", `end_ts` ≥ 300 s per R13), 5 wallets, 30 positions through the API (20 Hourly, 10 refunded), scripted up / down / flat paths with the sim override in test mode only, one refunded trade liquidated, one bounded "weekend-style" hour. **Check:** all positions settled with no user action; I1, I2, I3 hold 100%; every wallet's USDC change equals the sum of its positions' P&L to the cent; vault ledger reconciles. **This is the backend exit gate for v2.**
 
-### Phase E: Services (days 12–17)
-- **E1.** ✅ DB schema and migrations (Drizzle). Run market-sync and calendar-sync against the live providers, with no seed data.
-  - **Check:** every earnings event in the next 8 weeks for every synced symbol is present, and each one is marked confirmed or estimated.
-  - **Result:** `services/workers: pnpm calendar-check` passes on live data (2026-12-05): 52 synced symbols, 14 with a report in the next 8 weeks, all 14 present. 2 confirmed (AVGO Dec 9, MU Dec 17), 12 estimated with the reason. Schema in `packages/db` (Drizzle, migration `0000`), plus a `symbols` table written by market-sync.
-  - **What the docs got wrong, and what we do instead:**
-    - Nasdaq marks every date "expected*", even certain ones, so it can't say confirmed vs estimated. **Decided 2026-12-05:** a date is confirmed by the company's own press release, found through Google News RSS (free, keyless). A release that names the date confirms it and wins over both feeds. An undated "announces date / conference call" release confirms only when Nasdaq and Phoenix agree and it came out after the last report, within 45 days. Media headlines never count. An admin can confirm the rest (`pnpm moment-admin confirm <id> --source <url> --by <name>`, logged to `audit_log`).
-    - Phoenix publishes its own earnings dates (`metadata.earningsDatesV2`) and its session calendar with holidays (`calendarUri`). Both are used: Phoenix dates are the second date source, and windows come from Phoenix sessions, so no holiday table lives in our code. The sources disagree in practice (MU: Nasdaq Dec 17, Phoenix Dec 23; Micron's release says Dec 17).
-    - Pyth Benchmarks' history shim returns 404. Expected moves use Nasdaq daily OHLC (keyless) and release times from SEC EDGAR 8-K Item 2.02 (`data.sec.gov`, CIK from `efts.sec.gov`; `www.sec.gov` needs a contact User-Agent, so it isn't used). Foreign filers fall back to Nasdaq's last 4 report dates. Fewer than 4 usable reports = no expected move = not tradable (SPCX, SKHY today).
-    - Nasdaq answers bot checks with an HTML page and HTTP 200: responses are validated before they're cached. Nasdaq data is used for a symbol only when its last close is within 15% of Phoenix's mark, so a ticker that means another company there can't create an event.
-  - Expected move = 0.75 × median |reaction| of the last 8 reports + 0.25 × √2 · σ(daily, 60 sessions). Each symbol stores its reactions as evidence. Report time when unknown is assumed after the close.
-- **E2.** ✅ API endpoints (§5.4), plus WS live price and P&L (from the relayed price on devnet).
-  - **Result (2026-12-05):** `services/api` (Fastify). `GET /moments[?week=2026-W50]`, `GET /moments/:id` (with expected-move evidence and date sources), `POST /quote`, `POST /trades/build` (unsigned v0 tx, ALT-compressed, server never signs), `POST /trades/:id/submitted`, `GET /trades?user=`, `GET /trades/:id`, `WS /live?symbols=…&trade=…`, `GET /health`. Checked live against devnet + the E1 data: 14 moments, fresh relayed prices, quotes both sides, geofence 451.
-  - Every moment and quote carries `tradable` + a plain-English `reason` (not confirmed, not open yet, not enough history, prices paused, market not ready). Quotes before the protection market exists are `indicative` (YES at its planned 25% opening price) and can't be built.
-  - Trade state is read from the router's `EventTrade` account (source of truth) on every read, so P&L and settlement need no extra writer. Market creator, sim program and mint come from the router Config on chain.
-  - **Not yet exercised end to end:** `/trades/build` → sign → `/submitted` needs a protection market, which market-creator (E3) makes. D4 already proved the same transaction on devnet.
-- **E3.** ✅ Workers: calendar-sync, market-creator, keeper, resolver (with the evidence JSON), claimer, invariant-checker and sim-oracle-driver.
-  - **Result (2026-12-05):** `scripts/e3-cycle.ts` passes on devnet: a 13-minute test moment on NVDA ran end to end through the real services. market-creator made GAP_UP/GAP_DOWN markets + ALTs and published the 5% rule before open; two trades opened **through the API** (quote → build → LP signs → submitted); the sim-oracle-driver gapped NVDA +8%; keeper closed both perps, resolver resolved GAP_UP YES / GAP_DOWN NO with evidence, claimer paid out, moment RESOLVED. UP trade +$6.39 (max loss $15), DOWN trade −$1.10 (max loss $12: protection paid on a gap against a 10× short). Invariant 4/4, `/invariants` ok. The test moment is set CANCELLED afterwards.
-  - One process, `pnpm workers` (`services/workers/src/runner.ts`), ticks every 15 s: market-creator → snapshots → keeper → resolver → claimer → invariant-checker; calendar-sync hourly. Each job is idempotent and reads trades from chain (`getProgramAccounts` on the router), so trades opened anywhere are settled. Invariant report goes to Redis and `GET /invariants`; breaches are written to `audit_log` and POSTed to `ALERT_WEBHOOK_URL`.
-  - Reference prices are snapshotted when the window opens and closes; one taken > 2 min off its target time is flagged `late` in the evidence. The rule is integer-exact (a move exactly at the threshold resolves YES; tested).
-  - A position the sim closed directly (liquidation) is recorded with `sync_closed_position` instead of a close. Its perp payout is unknown on-chain; the invariant still holds because the debit is ≤ max loss at open.
-  - Devnet seeding is set with `PROTECTION_SEED_USD` (the faucet gives $1,000/h; the $5,000 default is for mainnet).
-- **E4.** 🟡 Production ops. The repo side is done; hosted staging and prod need accounts.
-  - **Done (2026-12-05), details in `docs/ops.md`:**
-    - **One backend image** (`infra/Dockerfile`) runs the api, the workers, the price relay and migrations. It was run locally: `/status` shows all components operational, and migrations are idempotent.
-    - **CI** (`.github/workflows/ci.yml`) has four jobs:
-      - TypeScript lint, build and tests;
-      - migrations applied twice, plus a schema-drift check;
-      - program build with Agave 4.4.2 and the LiteSVM tests;
-      - the image build.
-    - **Daily `pg_dump` backups** (`backup.yml`), kept 30 days.
-    - **Keys** are injected as `KEY_<ROLE>` and never put in the image.
-    - **Alerts** go to the log, Telegram, a webhook and Sentry, and each one pages once per 30 min. They cover invariant breaches, keeper lag, resolver lag, stale prices during a window, a resolution against the rule, and failing jobs.
-    - **The workers' heartbeat** is kept in Redis.
-    - **Public endpoints:** `GET /status` and `GET /resolutions` (the resolver log with evidence).
-  - **Found:** `@pm-amm/sdk`'s ESM build only loads under tsx or bundlers, not plain Node. It's patched with `pnpm patch` (`patches/`).
-  - **Hosting decided 2026-12-05: Vercel Hobby (free), serverless, nothing always on.** Details and setup in `docs/deploy-vercel.md`.
-    - The API runs as a Vercel function (`deploy/api/server.ts`, Fastify zero-config). Postgres is Neon free, Redis is Upstash free.
-    - **No relay loop.** `/trades/build` puts the symbol's Phoenix price post (`post_prices`, co-signed by the oracle key) at the front of the open transaction; the user's wallet adds the only other signature. The API reads Phoenix on demand (4 s cache); a price counts as fresh only with 20 s left to sign.
-    - **Workers on request:** `/cron/tick` (one settlement pass; relays prices before snapshots, liquidator and keeper), `/cron/calendar`, `/cron/markets`. Bearer `CRON_SECRET`, Redis lock. cron-job.org pings the tick every minute; `.github/workflows/cron-ping.yml` is the backup tick and runs the hourly and daily jobs.
-    - **Cost of free:** settlement and liquidation land on the next minute ping, not within 15 s. The cap doesn't depend on either.
-    - **Check:** `scripts/e3-cycle.ts` now runs in this mode (no price pin, no relay process, ticks relay on demand) and passes on devnet: both opens carried the oracle-signed price post, both trades settled, invariant 26/26.
-  - **Left:** create the Vercel projects, Neon, Upstash, the cron-job.org job and the env vars (needs your accounts); a staging program deploy; Sentry/Telegram accounts; move the router upgrade authority off `KEY_ADMIN` before real users.
-  - Original scope:
-  - Environments: staging and prod, with separate program deployments, databases and keys.
-  - CI/CD: GitHub Actions for build, program tests and migrations.
-  - Keys: secrets manager; keeper and resolver keys are never in the repo.
-  - Monitoring: Sentry, structured logs, uptime checks, and alerting on PagerDuty or Telegram for invariant breaches, keeper lag and stale prices.
-  - Data: daily Postgres backups.
-  - Status: a public status page and a public resolver log page.
-- **E5.** ✅ Backend e2e: `scripts/e2e-devnet.ts`.
-  1. Create 4 short moments (15-minute windows).
-  2. Have 5 test wallets take 20 trades.
-  3. Script a gap up, a gap down, a flat outcome, and one move large enough to liquidate.
-  4. Let the workers settle everything.
-  - **Check:** all trades reach SETTLED, the invariant holds 100%, and every pm market is resolved with evidence. **This is the backend exit gate.**
-  - **Result (2026-12-05): passed. The backend exit gate is met.**
-    - **Setup:** 4 moments with 15-minute windows; 5 new wallets with 20 trades, all through the API; max losses $5–13, both sides.
-    - **Moves:** NVDA +8%, AAPL −8%, AMZN +0.5%, and TSLA −12% mid-window recovering to −3% at close.
-    - **Checks:**
-      - all 20 trades SETTLED with no user action;
-      - all 8 markets resolved as the rule says, with evidence and a transaction;
-      - all 4 moments RESOLVED;
-      - every loss within max loss, and the invariant holds on 24 of 24 settled trades;
-      - each wallet's USDC change equals the sum of its trades' P&L, to the cent.
-  - **What the numbers show:**
-    - **A gap against you costs little.** A 10× short facing an 8% gap up lost $0.63–$1.90, because the protection paid.
-    - **The worst case is a spike that reverses.** The TSLA longs were liquidated at −12%, but the close was only −3%, so the protection (threshold 5%) didn't pay. They lost 99% of max loss: $6.93 of $7 and $10.92 of $11. That is still within the cap, and it's the case to explain clearly in the product.
-    - **Flat outcomes cost** fees, the premium and some price drift: about 17–24% of max loss.
-  - **Added for this:** a liquidator job in the workers. It mirrors the sim's margin check and calls the router's permissionless `liquidate_event_trade` during the window. Before this, an underwater position waited for window close.
-- **E6.** ✅ Write an API contract doc (OpenAPI, generated from the zod schemas) for the frontend.
-  - **Result (2026-12-05):** every response body is now a zod schema in `@desk/shared` (`api.ts`: MomentView/Detail, TradeView, LiveMessage, StatusReport, ResolutionList, ApiError, …). The route handlers are typed against them (`satisfies`), so a field change that isn't in the contract fails typecheck.
-  - `docs/openapi.json` (OpenAPI 3.1, via zod's `z.toJSONSchema`) is generated with `pnpm --filter @desk/api openapi`, served live at `GET /openapi.json`, and CI fails if the committed copy is stale (`openapi:check`).
-  - Typed client: `deskApi(baseUrl)` in `@desk/sdk` (moments, quote, buildTrade, submitted, trades, status, resolutions, `live` WS) throws `DeskApiError{status, message}` with the server's user-facing text. This is the Phase F pre-work the gate allows.
+### Phase V6: Frontend (untested per owner instruction)
+- **V6.1** timeline home · **V6.2** Hourly sheet · **V6.3** refunded tab · **V6.4** live/result/your-trades updates · **V6.5** copy pass · **V6.6** `next build` passes.
 
-### Phase F: Frontend (days 17–23). 🟡 Built 2026-12-05, waiting on manual check
-**Decisions taken (2026-12-05):**
-  1. Follow the brand board, not brand.md §9: no Signal lime, Satoshi + JetBrains Mono. Grass `#6B8F3D` (lifted to `#8FB85A` for text on night) is reserved for the max-loss number and the primary button. Sky marks time and the live dot. brand.md §9 still needs the matching update.
-  2. `frontend/` is a pnpm workspace member (folder name kept) and imports `@desk/sdk` / `@desk/shared`.
-  3. App screens are designed from the board, the approved landing page and brand.md §8 copy, without mockups.
-- **Still missing from the gate:** wordmark and mark as SVG files, a favicon set, final OG art.
-
-**Built (`frontend/app/app`, `frontend/components/app`, `frontend/lib`), untested per the owner's standing instruction:**
-- **F1/F2.** App shell under `/app`: flush ruled top bar (This week · Your trades · "Test network" chip · Add funds · wallet). Wallet-standard directly (`@wallet-standard/app`), no adapter: any Solana wallet that registers shows up; quiet reconnect to the last one. "Add funds" calls `POST /api/funds` (server-side: mUSDC faucet + a 0.2 SOL airdrop when the wallet can't pay fees).
-- **F3.** `/app`: the next moment in a band where the door photo resolves out of the landing's dot-matrix shader (`ShaderImage minTop` keeps the baked-in wordmark out of frame), countdown, expected move, live price. Below, every upcoming moment grouped by week and day, with status in plain words and a "Rule" disclosure.
-- **F4.** `/app/m/[id]`: facts, the last 8 reports' reactions as a chart (real `expectedMoveEvidence`), the rule, where the date comes from, and the trade sheet: Up/Down, presets + custom (5–250), live quote refreshed on expiry, "If you're right: up to $X", "Take the trade · Max loss $50", confirm copy from §8, self-attestation (US/UK/CA), then build → wallet signs (oracle signature preserved) → send → `/submitted` → live screen.
-- **F4 revision (2026-12-05, after owner review).**
-  - **Layout:** the moment page runs full width, with the trade card pinned to the right edge.
-  - **Logos:** real company marks are local SVGs in `frontend/public/logos` (37 tickers, sourced via Iconify: simple-icons, logos, thesvg, selfhst). Other tickers get a monogram tile.
-  - **Company theme:** each moment page takes the company's brand colour (`brandColor()` in `moment-ui.tsx`, taken from the logo) as an ambient accent. It colours the header wash, the logo glow, the chart line and area, the selected tab, the range bar and the trade-card glow. Rise/fall, grass and paper keep their meanings; the brand colour never encodes direction or P&L. Black marks fall back to sky.
-  - **Chart:** "How X trades around earnings" (`EarningsChart.tsx`) has a Price view (2 years of daily closes, every past earnings gap marked with its move, and a ± expected-move cone out to the results line) and a Reactions view (bars with the expected-move band). It has summary stats, hover/keyboard readout and a "Show as table" view. Up/down rely on position and sign as well as colour, because the rise/fall pair fails CVD separation.
-  - **Company context:** an About panel (description, market cap, sector, previous close, analyst 1-year target, 52-week range) and the last 14 days of headlines. Both come from the new `GET /api/company/[ticker]?name=`, which uses the Nasdaq public API for profile, stats and history and Google News RSS for headlines. It is keyless and cached 10 min per instance. **Before mainnet:** Google News RSS is licensed for personal, non-commercial use only, so it must be replaced with a licensed news feed (see §9).
-  - **Trade card:** dark glass on graphite, lit by the company colour. Once it pins on scroll it "docks": the logo, ticker and live price slide in, the card lifts, and a hairline tracks page progress (CSS scroll timeline). A card taller than the window pins by its bottom edge. Before a side is picked, "If you're right" reads "Pick a side".
-- **F5.** `/app/t/[id]`: timeline (opened, results, closes itself, settled), live price, estimated P&L, max loss, a price line with entry and the max-loss level. WS `/live` with a 2 s polling fallback. `TradeView.entryPrice` was added to the API for this (read from the sim position on chain; regenerated `docs/openapi.json`).
-- **F6.** Result card over the same dot-matrix photo, §8 win/loss copy, the window move from the resolver evidence, "Share result", "Save image" (`GET /api/card/[id]`, 1200×630 via `next/og`), and the next moment.
-- **F7.** `/app/trades`: open / settled / net, a table of trades, empty and disconnected states. Failed trades show "That didn't go through. Nothing was charged."
-- **F8.** Copy grep clean: no "bet", "option", "margin", "liquidation", "insurance", no emojis or em dashes in UI.
-- **F9.** `next build` passes. Hosting per `docs/deploy-vercel.md` (web project step updated). The landing's CTA now opens the app.
-
-**Original gate:** the work doesn't start until `/brand-assets/` contains:
-- the wordmark (SVG, with the dot in Signal), the symbol mark and the favicon set;
-- the final color tokens (brand.md §9: Night Desk `#0B0D10`, Graphite, Slate, Paper, Ash, Signal `#C6F432`, Rise, Fall, Moment);
-- the font files or licenses (Inter Tight or Geist; JetBrains Mono or Geist Mono; Inter);
-- an OG and result-card template, plus any screen mockups.
-
-Until the gate opens, keep frontend work to a typed API client generated from OpenAPI (in `packages/sdk`). No UI.
-
-- **F1.** `frontend/` app scaffold (in the pnpm workspace):
-  - Next.js, Tailwind, and shadcn tokens mapped to the brand colors (dark default; light mode per §9).
-  - Every money number is set in the mono face with tabular figures.
-- **F2.** Wallet connect (wallet-standard: Phantom, Solflare, Backpack).
-  - The test network is shown as one small "Test network" chip in the header.
-  - Funding is an "Add funds" flow that calls the mUSDC faucet behind the scenes, so it looks like a product deposit step, not a dev tool.
-- **F3.** **This week's moments** (home, which is the calendar): moment cards with the countdown, the expected move and a "Rule" disclosure. Empty-state copy comes from brand.md §8.
-- **F4.** **Trade sheet:**
-  - Up/Down, max-loss presets, the live quote (refreshed when it expires), and "If you're right: up to $X".
-  - The button reads "Take the trade · Max loss $50" (Signal is reserved for the max-loss number and the button).
-  - Confirm copy follows brand.md §8, then the wallet signature, then `/trades/:id/submitted`.
-- **F5.** **Live screen:** WS price, P&L, state timeline (OPEN, LIVE, CLOSING, SETTLED) and the reveal moment.
-- **F6.** **Result card and next moment:** win and loss copy from brand.md §8, a share image (`/trades/:id/card.png`), then a "Micron reports Tuesday" CTA.
-- **F7.** **Positions/history** and the error state ("That didn't go through. Nothing was charged.").
-- **F8.** Copy pass against the brand.md word list: no "bet", "option", "margin", "liquidation" or "insurance" in the UI, and no emojis.
-- **F9.** Wire everything to the devnet API and deploy: Vercel Hobby for both the web app (`frontend/`) and the API + workers (`deploy/api`), per `docs/deploy-vercel.md`. If `/live` doesn't work on Vercel, poll `GET /trades/:id` and `GET /moments/:id` every 2 s.
-  - Testing note: per the project owner's standing instruction, no automated frontend or e2e browser tests are run. The owner verifies the UI manually.
-
-### Phase G: Devnet launch (days 23–25)
-- **G1.** Go live on the real earnings calendar across all markets with real relayed Phoenix prices. Every earnings event that week is tradable from day one.
-- **G2.** Onboard 10–50 testers (brand.md §11 target: 50 through the full loop). Track the North Star: event trades settled per week.
-- **G3.** Write a post-mortem. Answer the open questions (§9) and decide between the mainnet Rise integration and the audit path.
+### Phase V7: Devnet launch
+- **V7.1** run 7 × 24 on 3 symbols for one full week including a weekend and a Sunday reopen; watch the vault report.
+- **V7.2** 10–50 testers; North Star = hours traded per week (brand.md §12); weekend share of volume.
+- **V7.3** post-mortem: seed sizes, cutoff, refund distances, which symbols to add, mainnet path (Rise + Flight).
 
 ---
 
-## 8. Risks & mitigations
+## 10. Risks & mitigations
+
 | Risk | Mitigation |
 |---|---|
-| No Phoenix devnet, so the sim may diverge from real Phoenix behaviour | The sim mirrors the Rise isolated-subaccount semantics. The Rise adapter is built and tested read-only. Run a mainnet-fork test with Surfpool and `phoenix-rise-litesvm-test` before mainnet. |
-| The pm-AMM is unaudited, has a single upgrade key and is the same program on mainnet | Size caps, an upgrade-authority watcher (alert if it changes), and a public disclosure |
-| Manual resolution erodes trust | The rule is published before trading, the evidence JSON includes the Phoenix timestamp and mainnet slot of the reference price, and there is a public resolver log |
-| The pm-AMM market lacks liquidity, so the premium buys too few tokens | Seed from treasury, cap premium by pool depth, and show the YES amount in "details" |
-| A relayed price is missing or stale (Phoenix API down, pinger stopped) | The program refuses prices older than 60 s, so trading pauses on its own. Opens carry their own price post, so they never depend on a relay loop. Hide symbols without a live Phoenix price. Alert on stale prices during a window. The override is never used in prod. |
-| The external pinger stops (serverless) | Two independent pingers (cron-job.org every minute, GitHub Actions every 5 min); every `/cron/*` run is idempotent and locked; `/status` shows settlement down after 60 s without a heartbeat. |
-| Keys live in Vercel env vars | Only the oracle, keeper, resolver and admin keys; move the router upgrade authority off `KEY_ADMIN` to an offline key before real users. |
-| The relayer key is trusted (no Pyth signatures) | Separate `oracle` key that can only post prices; publish times must increase; evidence (Phoenix timestamp, mainnet slot) is on-chain and checkable against Phoenix. Move to Pyth (R5) when a key is funded. |
-| Nasdaq's unofficial endpoint changes or blocks us | Cache aggressively and run a schema check with an alert. SEC EDGAR and the company's own investor-relations dates are the fallback. Open trading only on confirmed dates. An admin can override a date, with the change logged. |
-| Tx size | ALT per moment, plus the 2-transaction fallback with unwind |
-| Regulatory | Geo-block the US, UK and Canada at the API (IP plus a self-attestation checkbox). No "option" wording. Phoenix is also not available in the US. |
+| Bots trade against our liquidity near the end of each hour (R13) | Liquidity withdrawn at T−120 s (acts as cutoff); router cutoff at T−180 s; `L_eff` decays anyway; small seeds; public vault report; tune per symbol from V7 data |
+| Weekend prices are Phoenix-internal and thin (R7, R8) | Labelled in UI and rules; refund distance capped at 0.8 × bound; Reopen hour labelled; vault report split weekend vs weekday |
+| Sunday reopen snap jumps through refund levels | Liquidation ⇒ refund still holds (I2); refund markets in the reopen hour priced from a wider σ; option to skip refunds in reopen hours (`REFUND_SKIP_REOPEN`) |
+| Rent per market (~0.045 SOL) limits how many hours we run | Start with 3 symbols; lazy touch markets; Q1 (closing accounts); mainnet cost per market is a business input |
+| Minute-granular price posts (serverless tick) | Rules are written against posted prices; liquidation and touch use the same posts, so I2 can't break; a missed post window is flagged `late` in evidence |
+| Relay or Phoenix API down | v1: prices older than 60 s pause the sim; Hourly creation skipped for that symbol and hour (no market, nothing to settle); alert |
+| Refund pricing wrong (touch prior) | Prior only sets the opening price; the pool reprices with trades; vault report per symbol |
+| pm-AMM unaudited, single upgrade key, same ID on mainnet | Caps (`MAX_HOUR_AMOUNT_USD`, seeds), upgrade-authority watcher (v1), disclosure (brand.md §14) |
+| Regulatory: hourly up/down reads as gambling | Brand.md §8 rules (no streaks, no "bet"); geofence; legal check before mainnet (brand.md §16.5) |
 
-## 9. Open questions (updated from brand.md §16)
-1. Flight: the maximum builder fee in bps, the program ID, and the TS client config field. The docs don't state them; ask the Phoenix team.
-2. ~~Which names are isolated-margin.~~ Resolved: isolation comes from subaccounts on any market. Confirm with Phoenix whether delegated close through `buildDelegateTrader` covers isolated subaccounts.
-3. Whether Phoenix accepts CPI from a router on mainnet (the `cpi` feature exists in the crate), or whether we compose at the transaction level.
-4. How much we seed per protection market (answered in B3).
-5. Confirmed earnings dates for Oracle and Micron.
-6. ~~Pyth equity feed availability on devnet.~~ Superseded by R5: Hermes needs a key; prices come from the Phoenix relay.
-7. The desk.sol SNS name, domain and handle.
-8. A licensed news source for the moment page before mainnet (Google News RSS terms are non-commercial). Nasdaq's public API (calendar, history, company stats) has the same question.
+---
 
-## 10. Sources (read 2026-12-03)
+## 11. Open questions and decisions
+
+**Questions**
+1. Can pm-AMM market accounts (market, mints, vault, metadata) be closed to reclaim rent? Not in the docs (R13). Ask the Predict team.
+2. Exact rent per `initialize_market` on devnet (measure in V3.1).
+3. Does `deposit_liquidity` have a cutoff before `end_ts`? Not documented; measure.
+4. Phoenix: liquidation fee and recipient (not documented, R11); per-market risk factors (Market Parameters page empty in our fetch; v1 reads them from the API).
+5. Phoenix Flight: request fields and fee cap (R14), whether `buildDelegateTrader` covers isolated subaccounts (v1 Q2).
+6. Phoenix REST candles or stats history for exact boundary prices (would replace "first post after the boundary").
+7. Legal: where Hourly and refunded trades are allowed (brand.md §16.5).
+
+**Decisions in this PRD (owner can overrule)**
+- **D1** Hourly windows are 1 hour, starting on the UTC hour; settled on relayed Phoenix marks; tie = Down.
+- **D2** Refunded trades are **hour-bounded** (closed by the keeper at hour end), so the refund window and the trade window are the same. brand.md §4 says refunded trades end "when you close it, or at liquidation"; update brand.md or overrule.
+- **D3** Leverage on refunded trades is **set by the desk** from the hour's refund level, not picked from 2×/5×/10× presets (brand.md §4). Presets would need one touch market per preset per side per hour (3× the markets). Update brand.md or overrule.
+- **D4** The "vault" is the LP key's positions plus a ledger in v2; an on-chain vault is phase 3.
+- **D5** Start with `NVDA, GOLD, SKHY` (one stock, one commodity, the Korea name), add `WTIOIL, USDJPY` after V7.1.
+
+---
+
+## 12. Sources (read 2026-12-05 unless noted)
+
 - Phoenix docs index: https://docs.phoenix.trade/llms.txt
-- Rise SDK: https://docs.phoenix.trade/sdk/rise.md · Orders: /sdk/orders.md · Accounts and subaccounts: /sdk/accounts.md · Collateral: /sdk/collateral.md
-- Isolated market order REST: https://docs.phoenix.trade/api/trader/build-isolated-market-order-transaction.md
-- WebSocket: https://docs.phoenix.trade/api/websocket.md · Builder codes (Flight): https://docs.phoenix.trade/builder-codes.md
-- Market specs: https://docs.phoenix.trade/phoenix/real-world-assets/market-specs
-- phoenix-rise crate: https://docs.rs/crate/phoenix-rise/latest
-- pm-AMM Predict: https://predict-pm-amm.dev/ · devnet kit: https://predict-pm-amm.dev/hackathon.md
-- pm-AMM (Mattdgn, alternative): https://github.com/Mattdgn/pm-amm
+- RWA index price and sessions: https://docs.phoenix.trade/phoenix/real-world-assets/index-price.md
+- Impact pricing: https://docs.phoenix.trade/phoenix/real-world-assets/impact-pricing.md
+- RWA mark price and bounds: https://docs.phoenix.trade/phoenix/real-world-assets/mark-price-and-bounds.md
+- Market specs: https://docs.phoenix.trade/phoenix/real-world-assets/market-specs.md
+- Margin math, liquidations, account health, accounts: https://docs.phoenix.trade/phoenix/margin-and-risk/margin-math.md , /liquidations.md , /account-health.md , https://docs.phoenix.trade/phoenix/collateral-and-accounts/accounts.md
+- REST: mark price https://docs.phoenix.trade/api/exchange/get-mark-price.md · stats https://docs.phoenix.trade/api/exchange/get-latest-market-stats-by-symbol.md · market config https://docs.phoenix.trade/api/exchange/get-market.md · trader state https://docs.phoenix.trade/api/trader/get-trader-state.md · positions https://docs.phoenix.trade/api/trader/list-user-positions.md
+- WebSocket: https://docs.phoenix.trade/api/websocket.md
+- Builder codes (Flight): https://docs.phoenix.trade/builder-codes.md · Orders: https://docs.phoenix.trade/sdk/orders.md
+- pm-AMM on-chain reference: https://github.com/sparkfun-labs/pm-amm/blob/main/doc/api-reference.md
+- pm-AMM devnet kit: https://predict-pm-amm.dev/hackathon.md · https://predict-pm-amm.dev/llms.txt
+- `@pm-amm/sdk@0.2.0` llms.txt (installed, `node_modules/@pm-amm/sdk/llms.txt`)
+- Paradigm pm-AMM: https://paradigm.xyz/2024/11/pm-amm
+- v1 sources (Rise SDK, isolated order REST, phoenix-rise crate): see the v1 PRD in git history

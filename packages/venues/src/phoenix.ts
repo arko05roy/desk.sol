@@ -1,4 +1,5 @@
-import { PHOENIX_API_URL } from "@desk/shared";
+import { PHOENIX_API_URL, type AssetClass } from "@desk/shared";
+export type { AssetClass };
 
 /** Subset of `GET /v1/view/exchange/markets` that desk.sol reads. */
 export interface PhoenixMarket {
@@ -13,6 +14,9 @@ export interface PhoenixMarket {
   metadata: {
     name: string;
     assetClass: string | null;
+    /** e.g. ["etf"], ["fx"]. FX markets carry assetClass null and ["fx"] here. */
+    classifications?: string[];
+    calendar?: { id: string; calendarUri: string; nextMarketTransitionUtc?: string };
     earningsDatesV2?: { date: string; time: string }[];
   };
 }
@@ -34,8 +38,16 @@ export interface MirroredParams {
   takerFeeBps: number;
 }
 
-/** Asset classes desk.sol lists: equities and ETFs (Phoenix tags both "equities"). */
-export const LISTED_ASSET_CLASSES = new Set(["equities"]);
+/** desk.sol's asset classes. Phoenix tags equities and ETFs "equities", commodities
+ *  "commodities", and FX with assetClass null plus classifications ["fx"] (read 2026-12-05). */
+export const LISTED_ASSET_CLASSES = new Set<AssetClass>(["equities", "commodities", "fx"]);
+
+export function assetClassOf(m: PhoenixMarket): AssetClass | null {
+  const c = m.metadata.assetClass;
+  if (c === "equities" || c === "commodities") return c;
+  if (c == null && (m.metadata.classifications ?? []).includes("fx")) return "fx";
+  return null;
+}
 
 /**
  * Phoenix expresses maintenance as a fraction of initial margin (`maintenanceBps`,
@@ -55,7 +67,8 @@ export function mirrorParams(m: PhoenixMarket): MirroredParams {
 }
 
 export function isListed(m: PhoenixMarket): boolean {
-  return m.marketStatus === "active" && LISTED_ASSET_CLASSES.has(m.metadata.assetClass ?? "");
+  const c = assetClassOf(m);
+  return m.marketStatus === "active" && c !== null && LISTED_ASSET_CLASSES.has(c);
 }
 
 /** Keyless Phoenix REST reader (mainnet). */

@@ -124,7 +124,8 @@ export async function runCalendarSync(opts: { dryRun?: boolean; now?: Date } = {
   const to = addDays(today, HORIZON_DAYS - 1);
   const { db, close } = createDb();
   try {
-    const active = await db.select().from(symbols).where(eq(symbols.active, true));
+    // Earnings only exist for equities; commodities and FX are listed for Hourly (PRD v2 R10).
+    const active = await db.select().from(symbols).where(and(eq(symbols.active, true), eq(symbols.assetClass, "equities")));
     const phx = new PhoenixClient();
     const [phxMarkets, stats] = await Promise.all([phx.markets(), phx.latestStats()]);
     const marks = new Map(stats.map((x) => [x.symbol, x.mark_price]));

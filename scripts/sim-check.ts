@@ -1,6 +1,6 @@
 /**
  * C2 check (PRD §7, amended for the Phoenix price relay):
- *   - sim market count == active Phoenix equity/ETF markets with a live price
+ *   - sim market count == active Phoenix equity/ETF, commodity and FX markets with a live price
  *   - every active sim market has a relayed price under MAX_PRICE_AGE_S old (cluster clock)
  *   - every relayed price is within 1% of Phoenix's current mark
  *
@@ -48,7 +48,7 @@ const off = ages.filter((a) => {
 });
 check("prices match Phoenix (±1%)", off.length === 0, off.length ? off.map((a) => `${a.s} ${a.p} vs ${mark.get(a.s)}`).join(", ") : `${ages.length} markets`);
 
-const sample = ["NVDA", "AAPL", "ORCL", "MU", "SPY"].map((s) => ages.find((a) => a.s === s)).filter(Boolean);
+const sample = ["NVDA", "SKHY", "SPY", "GOLD", "WTIOIL", "USDJPY", "EURUSD"].map((s) => ages.find((a) => a.s === s)).filter(Boolean);
 console.log(`\nsample: ${sample.map((a) => `${a!.s} $${a!.p} (${a!.age}s)`).join("  ")}`);
 console.log(failed ? `\nC2 check FAILED (${failed})` : "\nC2 check passed.");
 process.exit(failed ? 1 : 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isListed, mirrorParams, toPriceE8, type PhoenixMarket } from "./phoenix.js";
+import { assetClassOf, isListed, mirrorParams, toPriceE8, type PhoenixMarket } from "./phoenix.js";
 
 const nvda: PhoenixMarket = {
   symbol: "NVDA",
@@ -21,6 +21,10 @@ describe("mirrorParams", () => {
     expect(p.maxLeverageBps).toBe(100_000);
     expect(p.mmBps).toBe(500);
   });
+  it("maps USDJPY: 100x, 50 bps maintenance, 0.35 bps fee rounds up to 1", () => {
+    const fx = { ...nvda, symbol: "USDJPY", takerFee: 0.000035, leverageTiers: [{ maxLeverage: 100, maxSizeBaseLots: 1 }] };
+    expect(mirrorParams(fx)).toEqual({ symbol: "USDJPY", maxLeverageBps: 1_000_000, mmBps: 50, takerFeeBps: 1 });
+  });
   it("whole-bps fee is not bumped", () => {
     expect(mirrorParams({ ...nvda, takerFee: 0.0005 }).takerFeeBps).toBe(5);
   });
@@ -30,8 +34,13 @@ describe("mirrorParams", () => {
 });
 
 describe("isListed", () => {
-  it("equities only, active only", () => {
+  it("equities, commodities and FX; active only", () => {
     expect(isListed(nvda)).toBe(true);
+    expect(isListed({ ...nvda, symbol: "GOLD", metadata: { name: "Gold", assetClass: "commodities" } })).toBe(true);
+    const usdjpy = { ...nvda, symbol: "USDJPY", metadata: { name: "Yen", assetClass: null, classifications: ["fx"] } };
+    expect(isListed(usdjpy)).toBe(true);
+    expect(assetClassOf(usdjpy)).toBe("fx");
+    expect(isListed({ ...nvda, metadata: { name: "x", assetClass: null } })).toBe(false);
     expect(isListed({ ...nvda, metadata: { ...nvda.metadata, assetClass: "crypto" } })).toBe(false);
     expect(isListed({ ...nvda, marketStatus: "paused" })).toBe(false);
   });

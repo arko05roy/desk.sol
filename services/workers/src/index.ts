@@ -5,3 +5,4 @@ export { createCtx, tick, INVARIANT_KEY, type TickOptions } from "./runner.js";
 export { relayRound } from "./price-relay.js";
 export { driveOracle } from "./sim-oracle-driver.js";
 export { outcome, checkInvariant, type Ctx, type Evidence, type InvariantReport } from "./settlement.js";
+export { indexPricePosts, toRows as pricePostRows } from "./price-indexer.js";
