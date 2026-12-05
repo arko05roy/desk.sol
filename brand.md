@@ -4,7 +4,7 @@
 
 This is the source of truth for desk.sol. The pitch, the deck, the PRD, the landing page and all product copy start here. If something here conflicts with a later doc, this wins until this file is updated.
 
-Last updated: 2026-12-05 (repositioned to "always-open desk with refunded leverage"; Hourly Up/Down dropped the same day; see section 18)
+Last updated: 2026-12-06 (Stocks + Earn: holders back the refunds; see sections 4 and 18)
 
 ---
 
@@ -13,6 +13,7 @@ Last updated: 2026-12-05 (repositioned to "always-open desk with refunded levera
 - **What:** desk.sol is a consumer trading app on Solana for **US stocks, gold, oil and FX**, open **every day of the week, weekends included**. It does two things:
   1. **Earnings moments (home):** a weekly calendar of earnings reports. Pick a moment, pick a side, see your max loss before you click; the trade settles itself after the event.
   2. **Trade:** go up or down with leverage on any of 59 Phoenix markets. Flip on **"Refund if liquidated"** and, if a wick liquidates you, a **refund** pays you back.
+  3. **Stocks:** buy a token of any of the 59 markets, then switch it to **Earn**. Holders back the refunds and earn from them.
 - **Who:** retail traders **outside the US** who trade US stocks and commodities at night and on weekends. First audience: **Asia's US-stock night traders** (Korea, Southeast Asia, India).
 - **Why now:**
   - Retail traders lost **$344M** to forced liquidations on Hyperliquid's ten biggest markets, and no venue refunds a liquidation.
@@ -104,6 +105,11 @@ So you take the perp. Nvidia dips 4% for two minutes on a quiet book, and you're
 - **pm-AMM outcome markets** for protection and refunds, created by desk.sol on demand.
 - **Phoenix's 24/7 mark prices**, posted on-chain by our price relay, settle both.
 
+### Stocks + Earn: who pays the refund
+- **Buy** a token of any listed stock, commodity or currency at the Phoenix price. Sell it back any time.
+- **Earn:** put it in its symbol's holder vault. The vault shorts the same amount, so price moves are hedged. Holders earn funding plus refund costs, and pay the refunds. Withdraw any time; your own tokens come back first.
+- **The answer to "who pays my refund?":** that stock's holders. The result card says so.
+
 ### What the user sees
 
 **Refunded trade:**
@@ -144,7 +150,7 @@ Liquidation price:  $2,431
 1. **Four inputs for a trade, three for a moment.** Anything more is a bug.
 2. **The refund is always visible.** With the switch on, the refund amount and its cost are on the button before signing, every time.
 3. **Rules before the trade.** Every outcome market's settlement price source and time are published before trading opens. Nothing is decided after the fact.
-4. **Self-custody by default.** Users trade from their own wallet. We never hold user funds.
+4. **Self-custody by default.** Users trade from their own wallet. Funds sit in on-chain programs, never with us; Earn deposits withdraw any time.
 
 ---
 
@@ -418,6 +424,7 @@ desk.sol only works if people trust the refund and the settlement price. These a
 | **Amount** | What the user puts in |
 | **Settle** | The automatic close and payout after an earnings moment, or the refund payout at liquidation |
 | **Vault** | The liquidity behind every refund and earnings market |
+| **Holder vault (Earn)** | One per symbol: holders' tokens, hedged with a short, backing that symbol's refunds |
 | **Result card** | The shareable summary of a settled position |
 
 ---
@@ -465,3 +472,4 @@ desk.sol only works if people trust the refund and the settlement price. These a
 | Max loss on the button (Signal color) | Refund amount on the button (Signal color) | Same protection underneath, sold as a refund |
 | No leverage choice | Three leverage presets on refunded trades | Leverage traders are the Phoenix flow |
 | Manual resolution | Automatic settlement from the Phoenix mark by our relay | Refunds settle on the same price posts the perp liquidates on |
+| The desk funds every refund | Stocks + Earn (2026-12-06): holders of each symbol back its refunds | Answers "who pays the refund?" and gives holders a yield |

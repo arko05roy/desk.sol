@@ -402,10 +402,7 @@ function VaultPicker({
                 <span className="mrow-name">
                   <b>{assetName(x.symbol)}</b>
                   <span className="num">
-                    {x.ticker} ·{" "}
-                    {x.backtestApy !== null
-                      ? `${(x.backtestApy * 100).toFixed(0)}% backtest APY`
-                      : `funding ${apr(x.fundingNowApr)}`}
+                    {x.ticker} · funding {apr(x.fundingNowApr)}
                   </span>
                 </span>
                 <span className="sw-item-r num">
@@ -638,10 +635,17 @@ function VaultPanel({ v }: { v: EarnVault }) {
         <Item
           k="Backtest APY (90 days)"
           v={v.backtestApy !== null ? `${(v.backtestApy * 100).toFixed(1)}%` : "n/a"}
-          tone={v.backtestApy !== null && v.backtestApy < 0 ? "down" : "up"}
-          sub="funding + refunds − hedge fees, past data"
+          sub="past data, not a promise"
         />
       </dl>
+      {v.backtestApy !== null && (
+        <p className="fine2">
+          Backtest: the last 90 days of Phoenix data, on $5,000 deposited. Funding the short earned,
+          plus refund costs minus refunds paid (one $10 refund per side every 4 hours, priced as
+          today), minus hedge fees. Past results don&apos;t predict future ones; you can earn less
+          or lose some.
+        </p>
+      )}
       {v.you && (
         <div className="ev-you">
           <span className="label">You</span>
@@ -709,7 +713,7 @@ function VaultTable({
         <div className="sw-tr sw-th" role="row">
           <span role="columnheader">Vault</span>
           <span role="columnheader">Deposits</span>
-          <span role="columnheader">Backtest APY</span>
+          <span role="columnheader">Funding now</span>
           <span role="columnheader">You</span>
           <span role="columnheader">
             <span className="sr-only">Action</span>
@@ -742,10 +746,9 @@ function VaultTable({
               </span>
               <span
                 role="cell"
-                className={`num ${x.backtestApy !== null && x.backtestApy < 0 ? "down" : ""}`}
-                title={`Funding now ${apr(x.fundingNowApr)}`}
+                className={`num ${x.fundingNowApr !== null && x.fundingNowApr < 0 ? "down" : ""}`}
               >
-                {x.backtestApy !== null ? `${(x.backtestApy * 100).toFixed(1)}%` : "n/a"}
+                {apr(x.fundingNowApr)}
               </span>
               <span role="cell" className="num">
                 {x.you ? (
