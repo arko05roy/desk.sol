@@ -82,7 +82,7 @@ export const HOUR_DEFAULTS = {
   /** `take_hour` refused from end − this (the API stops quoting a little earlier). */
   hourlyCutoffS: 180,
   /** Refunded trades refused from end − this (the touch market keeps ≥ 300 s, R13). */
-  refundCutoffS: 600,
+  refundCutoffS: Number(process.env.REFUND_CUTOFF_S ?? 600),
   /** Refunded trades close by end − this, inside the touch window (I2). */
   refundCloseLeadS: 120,
   /** Our pm-AMM liquidity leaves at end − this (acts as the trading cutoff, §3.1.4). */

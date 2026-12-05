@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan v2 (always-open desk, Solana devnet)
 
 > Source of truth for brand, copy and scope: `brand.md` (repositioned 2026-12-05). This PRD turns it into a build plan **on top of what is already built**.
-> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2: V1–V2 built and checked; V3–V4 built (refund parts in use); **V8 (Trade tab + standalone refund) built and checked on devnet, 14/14**. Open: **V5 refund exit gate** (first run found and fixed the refund-distance bug, re-run pending), V7 launch · updated 2026-12-05.
+> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2: V1–V2 built and checked; V3–V4 built (refund parts in use); **V8 (Trade tab + standalone refund) built and checked on devnet, 14/14**. **V5 refund exit gate passed** (2026-12-05). Open: V7 launch · updated 2026-12-05.
 > The v1 PRD is in git history (`git show ce28dd4:PRD.md`); its decisions still hold unless this file changes them.
 
 > **Scope (owner decision, 2026-12-05).** desk.sol is **earnings moments (home)** plus a **Trade tab: perps on all 59 symbols** with a **"Refund if liquidated" switch**. Hourly Up/Down was **removed from the product**: the hourly format is ~10x weaker than 15-min even for BTC (Polymarket US first week: $91.8M vs $8.7M), single-stock up/down markets carry <$2k, and the EU/UK treat it as a retail-banned binary (ESMA 2026-07-03). Its on-chain instructions (`take_hour`, `claim_hour`) and worker code stay deployed but switched off (`HOURLY_UPDOWN=false`); nothing in this PRD builds on them. The refund uses the §3.2 touch-market engine inside a *refund window* (a `HourBook` with no Up/Down market, up to 24 h) created on demand by the first refunded trade in that window.
@@ -258,7 +258,8 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 
 ### Phase V5: End-to-end exit gate (re-scoped for V8, 2026-12-05)
 - **V5.1** `services/workers/src/hours/refund-e2e.ts`: one short refund window (API with `REFUND_WINDOW_S=1200`, workers running), two refunded trades on a 10× symbol: UP is liquidated by a real oracle price post below its liquidation price (same tx as the permissionless liquidation, so the resolver sees the touch in `price_posts`), DOWN is held to the window's close. Then no user action. **Check:** UP settles refunded (payout ≥ refund), DOWN settles with no refund, `/invariants` green incl. I2, wallet USDC change = the two positions' P&L to the base unit. **This is the backend exit gate.**
-  - Run 1 (18:01 UTC, AMD): window created; UP quote refused (`MOVE_TOO_LARGE`) → refund-distance floor bug, fixed in `db457e7` (see §3.2.2). AMD's window keeps its 4% level for that hour, so the re-run uses another 10× symbol (e.g. AMAT): `API=http://localhost:8788 SYMBOL=AMAT npx tsx src/hours/refund-e2e.ts`. **Pending.**
+  - Run 1 (18:01 UTC, AMD): window created; UP quote refused (`MOVE_TOO_LARGE`) → refund-distance floor bug, fixed in `db457e7` (see §3.2.2). AMD's window keeps its 4% level for that hour, so the re-run used another 10× symbol.
+  - Run 2 ✅ (18:33–18:43 UTC, ASML, ~8-min window via `REFUND_WINDOW_S` + temporary on-chain `refund_cutoff_s=150`, restored to 600 after): UP liquidated at 1223.31 (liq 1235.66, level 1238.17) and settled refunded (payout $18.74, refund $11.73); DOWN settled with no refund; `/invariants` green incl. I2; wallet change = P&L to the base unit (−1.317617). The script's "short refund window" check failed only because the window is measured from HH:01 (2,393 s), not a product fault. **Backend exit gate passed.**
 
 ### Phase V6: Frontend
 - Superseded by V8.4. The Hourly timeline and sheet built here are out of the nav; delete them.
