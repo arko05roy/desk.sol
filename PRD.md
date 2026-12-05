@@ -116,7 +116,7 @@ Devnet collateral is unchanged: mUSDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUM
 **3.2.6 Touch markets are created lazily.** The first refunded-trade quote for a symbol/hour/side triggers `POST /refunded/prepare` (server-signed by the market-creator key): `initialize_market(end_ts = HH+1:00, initial_price_bps = touch prior)` + `deposit_liquidity(REFUND_SEED_USD)` + writes the level into the `HourBook`. The user's build waits for it (≈ 2–5 s). Initial price = model probability of touching `d` in the remaining time (Brownian estimate from the symbol's hourly σ, floored at 1%).
 
 ### 3.3 Busy hours (events, folded in)
-v1's calendar-sync keeps running. It no longer creates event markets; it marks hours: earnings (report hour and the next session open), Fed, CPI, jobs. A busy hour gets a label and a larger `HOURLY_SEED_USD` multiplier. v1 event trades stay in the code behind `EVENTS_ENABLED=false`.
+v1's calendar-sync keeps running and earnings moments stay a live product next to Hourly (owner decision, 2026-12-05). It also marks hours: earnings (report hour and the next session open), Fed, CPI, jobs. A busy hour gets a label and a larger `HOURLY_SEED_USD` multiplier.
 
 ### 3.4 Market count, rent and the settlement clock
 - Markets per day = `24 × hourly_symbols` + touch markets actually used (≤ `24 × 2 × refund_symbols`). At ~0.045 SOL each (R13, unconfirmed), 5 Hourly symbols = 120 markets/day ≈ **5.4 SOL/day** before touch markets. Devnet SOL is hand-funded (faucet.solana.com), so **v2 starts with 3 Hourly symbols** (`HOURLY_SYMBOLS=NVDA,GOLD,SKHY`; 72/day ≈ 3.2 SOL/day) and adds WTIOIL, USDJPY when funding allows. Open question Q1: can market accounts be closed to reclaim rent.
