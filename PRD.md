@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan v2 (always-open desk, Solana devnet)
 
 > Source of truth for brand, copy and scope: `brand.md` (repositioned 2026-12-05). This PRD turns it into a build plan **on top of what is already built**.
-> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2 (Hourly + refunded trades): **Phases V1 and V2 built and checked** (router v2 live on devnet), V3–V7 not started · updated 2026-12-05.
+> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2: V1–V2 built and checked; V3–V4 and V6 built (Hourly parts now paused); **V8 (Trade tab + standalone refund) built and checked on devnet, 14/14**. Open: **V5 refund exit gate** (first run found and fixed the refund-distance bug, re-run pending), V7 launch · updated 2026-12-05.
 > The v1 PRD is in git history (`git show ce28dd4:PRD.md`); its decisions still hold unless this file changes them.
 
 > **Direction change (owner decision, 2026-12-05).** Hourly Up/Down is **paused**: the hourly format is ~10x weaker than 15-min even for BTC (Polymarket US first week: $91.8M vs $8.7M), single-stock up/down markets carry <$2k, and the EU/UK treat it as a retail-banned binary (ESMA 2026-07-03). The code stays, switched off. desk.sol is now **earnings moments (home)** plus a **Trade tab: perps on all 59 symbols** with a **"Refund if liquidated" switch**. The refund keeps the §3.2 touch-market engine but no longer needs an Hourly Up/Down market: a *refund window* (HourBook with no Up/Down market, up to 24 h) is created on demand by the first refunded trade in that window. See Phase V8 (§9).
@@ -99,7 +99,7 @@ Devnet collateral is unchanged: mUSDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUM
 
 **3.2.2 The refund levels.** For each symbol and hour, the hour's open price `S0` defines two **touch levels**:
 - `down_level = S0 × (1 − d)` (refund for **Up** trades), `up_level = S0 × (1 + d)` (refund for **Down** trades).
-- `d` per symbol from config (`REFUND_DISTANCE_BPS`), proposal: NVDA 400, TSLA 500, MU 500, SKHY 600, GOLD 250, WTIOIL 350, USDJPY 60. **Off-hours:** `d` must be < the session bound (R8) or the level can never touch; the worker uses `min(d, 0.8 × bound)` when the session is closed.
+- `d` per symbol from config (`REFUND_DISTANCE_BPS`), proposal: NVDA 400, TSLA 500, MU 500, SKHY 600, GOLD 250, WTIOIL 350, USDJPY 60. **Off-hours:** `d` must be < the session bound (R8) or the level can never touch; the worker uses `min(d, 0.8 × bound)` when the session is closed. **Floor (V8, 2026-12-05):** `d ≥ mm + 100 bps` (`refundDistanceFor`, `services/api/src/hours-view.ts`). Without it the §3.2.3 step-1 refusal (`x ≤ mm + ε`) made refunds unquotable on all 34 10× markets (mm 5%) and the four 5× markets (mm 10%); AMD now gets 6% at ~9×, while 20× and 100× markets keep their distances.
 - **Touch rule** (published): *"YES if any relayed Phoenix mark price for {SYMBOL} posted on-chain between {HH}:00:00 and {HH+1}:00:00 UTC is at or below {down_level}"* (mirror for up). These are the **same price posts the sim liquidates on**, which is what makes I2 provable (3.2.4).
 
 **3.2.3 Sizing (pure, `quoteRefunded`).** Given entry mark `E` (fresh relay post in the same tx), the sim's `mm` (maintenance as a fraction of notional) and `max_leverage`:
@@ -281,8 +281,10 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 - **V4.1** ✅ `quoteHourly`, `quoteRefunded`, `touchLevels`, `touchPrior` (`packages/quote/src/hours.ts`; distances and hourly σ in `@desk/shared`). The refunded quote lowers leverage a step at a time until the router's own level check (mirrored, cross-checked against `venues/sim-math`) passes. 20,000 seeded inputs across both sides, $0.10–$5,000 prices, 20–1,200 bps distances, 1×–100× caps: every quote has debit ≤ amount and the sim's liquidation price at or beyond the level; every refusal is a typed `QuoteError`. **Check:** 20k seeded inputs, `debit ≤ amount`, `liq` beyond level always.
 - **V4.2** ✅ routes in §7 (`services/api/src/routes/hours.ts`, pure parts in `hours-view.ts`), zod contract (`@desk/shared` hours-api), `docs/openapi.json` regenerated (`openapi:check` green), `deskApi` v2 methods, WS `hour` frames, `hour_positions` table. Refunded trades carry a compact on-chain moment id `{SYMBOL}-{base36 minutes}` (hour ids can exceed 16 bytes). Sizing assumes the entry may be 20 bps further from the level than the quote price. `/refunded/prepare` also creates the symbol lookup table on first use. Worker `refund-claimer` added (v1's claimer only knows v1 markets). Devnet 2026-12-05 17:04 (`services/workers/src/hours/api-check.ts`): 15/15. The first attempt found prepare's tx over the 600k CU default (deposit ≈ 485k); fixed with a 1.4M limit. Live: Hourly position 799 B, refunded trade 947 B through `register_refunded_trade` (NVDA long 14.8×, liquidation $126.64 vs level $126.89, debit $19.83 of $20). **Check:** live against devnet: timeline for 3 symbols, quotes both products both sides, `prepare` idempotent, geofence 451.
 
-### Phase V5: End-to-end exit gate
-- **V5.1** `scripts/e2e-hours.ts`: 3 symbols × 3 short hours (test mode: 10-minute "hours", `end_ts` ≥ 300 s per R13), 5 wallets, 30 positions through the API (20 Hourly, 10 refunded), scripted up / down / flat paths with the sim override in test mode only, one refunded trade liquidated, one bounded "weekend-style" hour. **Check:** all positions settled with no user action; I1, I2, I3 hold 100%; every wallet's USDC change equals the sum of its positions' P&L to the cent; vault ledger reconciles. **This is the backend exit gate for v2.**
+### Phase V5: End-to-end exit gate (re-scoped for V8, 2026-12-05)
+- ~~V5.1 `scripts/e2e-hours.ts` (Hourly, 30 positions)~~: dropped with Hourly.
+- **V5.1** `services/workers/src/hours/refund-e2e.ts`: one short refund window (API with `REFUND_WINDOW_S=1200`, workers running), two refunded trades on a 10× symbol: UP is liquidated by a real oracle price post below its liquidation price (same tx as the permissionless liquidation, so the resolver sees the touch in `price_posts`), DOWN is held to the window's close. Then no user action. **Check:** UP settles refunded (payout ≥ refund), DOWN settles with no refund, `/invariants` green incl. I2, wallet USDC change = the two positions' P&L to the base unit. **This is the backend exit gate.**
+  - Run 1 (18:01 UTC, AMD): window created; UP quote refused (`MOVE_TOO_LARGE`) → refund-distance floor bug, fixed in `db457e7` (see §3.2.2). AMD's window keeps its 4% level for that hour, so the re-run uses another 10× symbol (e.g. AMAT): `API=http://localhost:8788 SYMBOL=AMAT npx tsx src/hours/refund-e2e.ts`. **Pending.**
 
 ### Phase V6: Frontend (untested per owner instruction)
 - **V6.1** timeline home · **V6.2** Hourly sheet · **V6.3** refunded tab · **V6.4** live/result/your-trades updates · **V6.5** copy pass · **V6.6** `next build` passes.
@@ -295,10 +297,10 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 - **V8.4 ✅ (untested in a browser)** Frontend: `/app/trade` (market list, Up/Down, amount, leverage, "Refund if liquidated" switch, open positions with Close). Nav: This week · Trade · Your trades; Hourly out of the nav. tsc + eslint pass.
 - **V8.5 ✅** Devnet run (`services/workers/src/hours/trade-check.ts`, 2026-12-05 17:50 UTC): **14/14**. NVDA 5x $10 perp opened (entry 133.76, liq 110.35) and closed (payout $9.98); refund window `NVDA-202612051701` created once under two concurrent calls, book has no Up/Down market, 14,340 s; touch market prepared (level 128.39); refunded trade 14.9x $20 opened (refund $11.68 for $0.25) and closed early (CLOSING; refund leg settles at window end). Run 1 hit a 500 on prepare: the market creator held $25.69 test USDC against a $50 seed (the 6-hour run's seeds were out); fixed with the 503 precheck and $200 moved from the LP key.
 
-### Phase V7: Devnet launch
-- **V7.1** run 7 × 24 on 3 symbols for one full week including a weekend and a Sunday reopen; watch the vault report.
-- **V7.2** 10–50 testers; North Star = hours traded per week (brand.md §12); weekend share of volume.
-- **V7.3** post-mortem: seed sizes, cutoff, refund distances, which symbols to add, mainnet path (Rise + Flight).
+### Phase V7: Devnet launch (re-scoped for V8)
+- **V7.1** workers + API running for a full week incl. a weekend and the Sunday reopen; refund windows opened on demand across symbols; watch `/invariants`, the vault report and the market creator's USDC (each touch market seeds $50; keep it ≥ $200).
+- **V7.2** 10–50 testers on the Trade tab and earnings moments. North Star: trades per week; share of Trade-tab trades with the refund on; refund cost as % of the refund.
+- **V7.3** post-mortem: refund share and distances, window length (4 h), seed size, which symbols get liquidated most, mainnet path (Rise + Flight builder fee).
 
 ---
 
