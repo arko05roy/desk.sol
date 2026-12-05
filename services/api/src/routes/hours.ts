@@ -348,6 +348,11 @@ async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Prom
     const market = pm.client.marketPda(marketId);
     const creatorPk = new PublicKey(creator.address);
     const seed = BigInt(REFUND_DEFAULTS.seedUsd) * USDC_UNIT;
+    // The creator seeds the touch market; without the funds the deposit would fail on chain.
+    if ((await deps.chain.usdcBalance(creator.address)) < seed) {
+      console.warn("refund seed: market creator is short of USDC", { need: seed.toString() });
+      throw new HttpError(503, "Refunded trades are paused. Try again later.");
+    }
     const signer = await createSignerFromKeyPair(creator.keyPair);
     const name = `${row.symbol} touch ${dir} ${row.hourStart.toISOString().slice(0, 16).replace("T", " ")} UTC`;
     const ixs: Instruction[] = [
