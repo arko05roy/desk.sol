@@ -9,10 +9,10 @@ import { ShaderImage, type ShaderHandle } from "@/components/ShaderImage";
 import { reducedMotion } from "@/components/motion";
 import { explorerTx } from "@/lib/api";
 import { countdown, pct, price, signedUsd, toUsd, usd, usdBase } from "@/lib/format";
-import { useHour, useHourLive, useHours, useNow, usePosition, type HourLive } from "@/lib/hooks";
+import { useHour, useHourLive, useNow, usePosition, type HourLive } from "@/lib/hooks";
 import { Ticker } from "./moment-ui";
 import { assetName, clock, hourRange, POSITION_STATE } from "./hour-ui";
-import { HourChart } from "./HourScreen";
+import { HourChart } from "./HourChart";
 
 /** Live and result screen for an Hourly position or a refunded trade (PRD v2 §8). */
 export function PositionScreen() {
@@ -54,7 +54,7 @@ export function PositionScreen() {
           <h1>That didn&apos;t go through. Nothing was charged.</h1>
           <p>The trade opens as one transaction, so when it fails nothing leaves your wallet except the network fee.</p>
           <div className="row-btns">
-            <Link className="abtn abtn-signal" href={`/app/h/${p.hourId}`}>
+            <Link className="abtn abtn-signal" href="/app/trade">
               Try {p.symbol} again
             </Link>
             {p.openTx && (
@@ -252,27 +252,21 @@ function Facts({ p, h }: { p: PositionView; h: HourDetail }) {
 }
 
 /** brand.md §8 result lines: win, loss, liquidated-and-refunded. */
-function resultLine(p: PositionView, h: HourDetail, nextAt: string | null): string {
+function resultLine(p: PositionView, h: HourDetail): string {
   const name = assetName(p.symbol);
   const pnl = toUsd(p.pnl);
   const dir = h.result === "UP" ? "up" : h.result === "DOWN" ? "down" : null;
   const closed = dir ? `${name} closed the hour ${dir}.` : `${name}'s hour settled.`;
-  const next = nextAt ? ` Next hour opens at ${clock(nextAt)}.` : "";
   if (p.kind === "REFUNDED" && p.refunded) return `${name} hit your liquidation price. Your refund of ${usdBase(p.payout)} is in your wallet.`;
-  if (pnl > 0.005) return `${closed} You made ${usd(pnl)}.${next}`;
+  if (pnl > 0.005) return `${closed} You made ${usd(pnl)}.`;
   if (p.kind === "HOURLY" && pnl < 0) return `${closed} You lost ${usd(-pnl)}, the amount you put in.`;
   if (pnl < -0.005) return `${closed} You lost ${usd(-pnl)}.`;
   return `${closed} Nothing gained, nothing lost.`;
 }
 
 function Result({ p, h }: { p: PositionView; h: HourDetail }) {
-  const hours = useHours();
-  const now = useNow(30_000);
-  const next = hours.data
-    ?.filter((x) => x.symbol === p.symbol && x.status !== "SKIPPED" && new Date(x.endTs).getTime() > now)
-    .sort((a, b) => a.hourStart.localeCompare(b.hourStart))[0];
   const pnl = toUsd(p.pnl);
-  const line = resultLine(p, h, next && new Date(next.hourStart).getTime() > now ? next.hourStart : null);
+  const line = resultLine(p, h);
   const [copied, setCopied] = useState(false);
   const shader = useRef<ShaderHandle>(null);
   useEffect(() => {
@@ -330,20 +324,6 @@ function Result({ p, h }: { p: PositionView; h: HourDetail }) {
             {copied ? "Link copied" : "Share result"}
           </button>
         </div>
-        {next && (
-          <Link className="next-cta" href={`/app/h/${next.id}`}>
-            <span>
-              <span className="label">Next hour</span>
-              <br />
-              <b>
-                {assetName(next.symbol)}, {hourRange(next)}.
-              </b>
-            </span>
-            <span className="abtn abtn-signal">
-              Take a side <span className="arr" aria-hidden="true">→</span>
-            </span>
-          </Link>
-        )}
       </div>
       <Facts p={p} h={h} />
     </div>
