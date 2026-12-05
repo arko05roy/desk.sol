@@ -105,7 +105,7 @@ export async function reconcile(deps: Deps, t: TradeRow): Promise<TradeRow> {
  * signed by the oracle key (serverless: no relay loop keeps it fresh). The program skips a
  * post that isn't newer than what it has, so this can't make the open fail.
  */
-async function pricePostIx(deps: Deps, symbol: string): Promise<Instruction | null> {
+export async function pricePostIx(deps: Deps, symbol: string): Promise<Instruction | null> {
   const p = deps.prices.get(symbol);
   if (!p || p.override || !deps.config.oracle) return null;
   const [config] = await sim.findConfigPda({ programAddress: deps.config.simProgram });

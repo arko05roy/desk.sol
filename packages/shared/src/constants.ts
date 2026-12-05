@@ -134,3 +134,8 @@ export const REFUND_DEFAULTS = {
 
 /** The API stops quoting Hourly this long before end_ts, so a signed tx still lands before the router's cutoff. */
 export const HOURLY_QUOTE_CUTOFF_S = HOUR_DEFAULTS.hourlyCutoffS + 30;
+
+/** Symbols with an Hourly market every hour (override with HOURLY_SYMBOLS). PRD v2 §3.3. */
+export const DEFAULT_HOURLY_SYMBOLS = ["NVDA", "GOLD", "SKHY"] as const;
+export const hourlySymbols = (env = process.env.HOURLY_SYMBOLS): string[] =>
+  (env ?? DEFAULT_HOURLY_SYMBOLS.join(",")).split(",").map((s) => s.trim()).filter(Boolean);

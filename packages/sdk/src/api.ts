@@ -7,6 +7,20 @@
  *   const q = await api.quote({ momentId, side: "UP", maxLossUsd: 25 });
  */
 import type {
+  BuildPositionRequest,
+  BuildPositionResponse,
+  HourDetail,
+  HourlyQuote,
+  HourlyQuoteRequest,
+  HourLiveMessage,
+  HourView,
+  PositionView,
+  PrepareRefundedRequest,
+  PrepareRefundedResponse,
+  RefundedQuote,
+  RefundedQuoteRequest,
+  RefundedRefusal,
+  VaultReport,
   BuildTradeRequest,
   BuildTradeResponse,
   LiveMessage,
@@ -61,13 +75,36 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
     status: () => call<StatusReport>("GET", "/status"),
     resolutions: (limit?: number) => call<ResolutionList>("GET", `/resolutions${limit ? `?limit=${limit}` : ""}`).then((r) => r.resolutions),
 
-    /** WS /live. Returns a close function. */
-    live(p: { symbols?: string[]; trade?: string }, onMessage: (m: LiveMessage) => void): () => void {
+    // ── v2: Hourly Up/Down and refunded trades ──
+    hours: (p: { symbols?: string[]; from?: string; to?: string } = {}) => {
+      const qs = new URLSearchParams();
+      if (p.symbols?.length) qs.set("symbols", p.symbols.join(","));
+      if (p.from) qs.set("from", p.from);
+      if (p.to) qs.set("to", p.to);
+      return call<{ hours: HourView[] }>("GET", `/hours${qs.size ? `?${qs}` : ""}`).then((r) => r.hours);
+    },
+    hour: (id: string) => call<HourDetail>("GET", `/hours/${enc(id)}`),
+    hourlyQuote: (req: HourlyQuoteRequest) => call<HourlyQuote>("POST", "/hourly/quote", req),
+    /** Unsigned v0 tx (base64). Sign + send with the wallet, then call `positionSubmitted`. */
+    buildHourly: (req: BuildPositionRequest) => call<BuildPositionResponse>("POST", "/hourly/build", req),
+    /** A quote, or `{tradable: false, reason}` when no refunded trade can be sized. */
+    refundedQuote: (req: RefundedQuoteRequest) => call<RefundedQuote | RefundedRefusal>("POST", "/refunded/quote", req),
+    /** Creates the hour's touch market for the side if missing (≈ 2–5 s). Quote again after. */
+    prepareRefunded: (req: PrepareRefundedRequest) => call<PrepareRefundedResponse>("POST", "/refunded/prepare", req),
+    buildRefunded: (req: BuildPositionRequest) => call<BuildPositionResponse>("POST", "/refunded/build", req),
+    positionSubmitted: (positionId: string, signature: string) =>
+      call<PositionView>("POST", `/positions/${enc(positionId)}/submitted`, { signature }),
+    positions: (user: string) => call<{ positions: PositionView[] }>("GET", `/positions?user=${enc(user)}`).then((r) => r.positions),
+    vault: () => call<VaultReport>("GET", "/vault"),
+
+    /** WS /live. `hour` adds Up/Down prices and the countdown for that hour. Returns a close function. */
+    live(p: { symbols?: string[]; trade?: string; hour?: string }, onMessage: (m: LiveMessage | HourLiveMessage) => void): () => void {
       const qs = new URLSearchParams();
       if (p.symbols?.length) qs.set("symbols", p.symbols.join(","));
       if (p.trade) qs.set("trade", p.trade);
+      if (p.hour) qs.set("hour", p.hour);
       const ws = new WebSocket(`${base.replace(/^http/, "ws")}/live?${qs}`);
-      ws.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as LiveMessage);
+      ws.onmessage = (e) => onMessage(JSON.parse(String(e.data)) as LiveMessage | HourLiveMessage);
       return () => ws.close();
     },
   };

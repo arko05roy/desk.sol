@@ -32,6 +32,18 @@ export interface Config {
   blockedCountries: Set<string>;
   /** Price-relay key. Co-signs the price post at the front of each open (it can only post prices). */
   oracle: { keyPair: Awaited<ReturnType<typeof createKeyPairFromBytes>>; address: Address } | null;
+  /**
+   * v2: the market creator (resolver key). Signs only `/refunded/prepare` (touch market +
+   * its seed + `set_touch_market`) and the one-time symbol lookup table. Null = prepare off.
+   */
+  creator: { keyPair: Awaited<ReturnType<typeof createKeyPairFromBytes>>; address: Address; web3: Keypair } | null;
+}
+
+/** v2 extras the hour routes use. */
+export interface HourDeps {
+  /** pm-AMM client with the creator as authority (touch markets). Null when no creator key. */
+  pmCreator: PmAmmVenue | null;
+  phx: Pick<PhoenixClient, "markets">;
 }
 
 /** Reads that hit the chain, with short caches where a poll would otherwise hammer the RPC. */
@@ -51,6 +63,7 @@ export interface Deps {
   chain: Chain;
   config: Config;
   now: () => Date;
+  hours?: HourDeps;
 }
 
 function cached<T>(ttlMs: number, load: (key: string) => Promise<T>) {
@@ -67,13 +80,25 @@ function cached<T>(ttlMs: number, load: (key: string) => Promise<T>) {
   };
 }
 
-/** KEY_ORACLE (JSON byte array) in hosted envs, KEYS_DIR/oracle.json locally. */
+/** KEY_<ROLE> (JSON byte array) in hosted envs, KEYS_DIR/<role>.json locally. */
+function roleBytes(role: string): Uint8Array | null {
+  const file = join(import.meta.dirname, "..", "..", "..", process.env.KEYS_DIR ?? "keys", `${role}.json`);
+  const raw = process.env[`KEY_${role.toUpperCase()}`] ?? (existsSync(file) ? readFileSync(file, "utf8") : null);
+  return raw ? Uint8Array.from(JSON.parse(raw) as number[]) : null;
+}
+
 async function loadOracle(): Promise<Config["oracle"]> {
-  const file = join(import.meta.dirname, "..", "..", "..", process.env.KEYS_DIR ?? "keys", "oracle.json");
-  const raw = process.env.KEY_ORACLE ?? (existsSync(file) ? readFileSync(file, "utf8") : null);
-  if (!raw) return null;
-  const keyPair = await createKeyPairFromBytes(Uint8Array.from(JSON.parse(raw) as number[]));
+  const bytes = roleBytes("oracle");
+  if (!bytes) return null;
+  const keyPair = await createKeyPairFromBytes(bytes);
   return { keyPair, address: await getAddressFromPublicKey(keyPair.publicKey) };
+}
+
+async function loadCreator(): Promise<Config["creator"]> {
+  const bytes = roleBytes("resolver");
+  if (!bytes) return null;
+  const keyPair = await createKeyPairFromBytes(bytes);
+  return { keyPair, address: await getAddressFromPublicKey(keyPair.publicKey), web3: Keypair.fromSecretKey(bytes) };
 }
 
 export async function createDeps(): Promise<Deps & { close: () => Promise<void> }> {
@@ -85,7 +110,9 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
   const pm = new PmAmmVenue({ rpcUrl, programId: PMAMM_PROGRAM_ID, collateralMint: mint });
   const { db, close: closeDb } = createDb();
   const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: 2 });
-  const prices = new PriceBook(sim, new PhoenixClient());
+  const phx = new PhoenixClient();
+  const prices = new PriceBook(sim, phx);
+  const creator = await loadCreator();
 
   const routerProgram = address(required("DESK_ROUTER_PROGRAM_ID"));
   // Market creator, sim program and mint come from the router's own Config: the program
@@ -122,9 +149,14 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
       mint: routerConfig.mint,
       marketCreator: routerConfig.marketCreator,
       oracle: await loadOracle(),
+      creator,
       blockedCountries: new Set((process.env.BLOCKED_COUNTRIES ?? "US,GB,CA").split(",").map((c) => c.trim().toUpperCase())),
     },
     now: () => new Date(),
+    hours: {
+      pmCreator: creator ? new PmAmmVenue({ rpcUrl, programId: PMAMM_PROGRAM_ID, collateralMint: mint, authority: creator.web3 }) : null,
+      phx,
+    },
     close: async () => {
       redis.disconnect();
       await closeDb();

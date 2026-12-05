@@ -12,3 +12,4 @@ export * as sim from "./generated/sim/index.js";
 export * from "./trade.js";
 export * from "./hours.js";
 export * from "./api.js";
+export * from "./legacy.js";

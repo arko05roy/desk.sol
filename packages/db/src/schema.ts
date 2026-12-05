@@ -37,6 +37,8 @@ export const symbols = pgTable("symbols", {
   name: text("name").notNull(),
   /** "equities" (incl. ETFs) | "commodities" | "fx". */
   assetClass: text("asset_class").notNull().default("equities"),
+  /** v2: the symbol's address lookup table (accounts every hour shares), made on first use. */
+  hourLookupTable: text("hour_lookup_table"),
   /** Phoenix classifications, e.g. ["etf"]. */
   classifications: text("classifications").array().notNull().default([]),
   phoenixMarket: text("phoenix_market").notNull(),
@@ -274,4 +276,41 @@ export const vaultLedger = pgTable(
     ts: ts("ts").notNull().defaultNow(),
   },
   (t) => [index("vault_ledger_hour").on(t.hourId), uniqueIndex("vault_ledger_tx_market_kind").on(t.tx, t.market, t.kind)],
+);
+
+/**
+ * v2 positions (PRD v2 §7): Hourly (`HourPosition` on chain) and refunded trades (`EventTrade`
+ * + `RefundLink`). Id = the quote id. The chain is the source of truth; rows are reconciled.
+ */
+export const hourPositions = pgTable(
+  "hour_positions",
+  {
+    id: text("id").primaryKey(),
+    /** HOURLY | REFUNDED */
+    kind: text("kind").notNull(),
+    userPubkey: text("user_pubkey").notNull(),
+    hourId: text("hour_id")
+      .notNull()
+      .references(() => hours.id),
+    side: side("side").notNull(),
+    amount: money("amount").notNull(),
+    nonce: money("nonce").notNull(),
+    /** HourPosition (Hourly) or EventTrade (refunded) PDA. */
+    pda: text("pda").notNull(),
+    /** Refunded: sim position. */
+    perpPosition: text("perp_position"),
+    /** The quote the build used (leverage, margin, refund, level …). */
+    quote: jsonb("quote").notNull(),
+    /** QUOTED → SIGNED → LIVE → CLOSING → SETTLED | FAILED */
+    state: text("state").notNull(),
+    openTx: text("open_tx"),
+    tokens: money("tokens"),
+    debit: money("debit"),
+    payout: money("payout"),
+    pnl: money("pnl"),
+    refunded: boolean("refunded"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    settledAt: ts("settled_at"),
+  },
+  (t) => [index("hour_positions_user").on(t.userPubkey, t.createdAt), index("hour_positions_hour").on(t.hourId)],
 );

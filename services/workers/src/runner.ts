@@ -20,7 +20,7 @@ import { indexPricePosts } from "./price-indexer.js";
 import { hourCreator } from "./hours/creator.js";
 import { lpReclaimer, lpWithdrawer } from "./hours/lp.js";
 import { hourResolver } from "./hours/resolver.js";
-import { hourClaimer, hourInvariants, hourPositions } from "./hours/settle.js";
+import { hourClaimer, hourInvariants, hourPositions, refundClaimer } from "./hours/settle.js";
 import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
 import { claimer, invariantChecker, keeper, liquidator, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
@@ -115,6 +115,7 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
   if (hoursOn) {
     await step("hour-resolver", () => hourResolver(ctx));
     await step("hour-claimer", async () => hourClaimer(ctx, await hourPositions(ctx.routerProgram)));
+    await step("refund-claimer", () => refundClaimer(ctx));
     await step("lp-reclaimer", () => lpReclaimer(ctx));
     // I1–I3 + vault report, merged into the /invariants report (ok = no breaches of any kind).
     await step("hour-invariants", async () => {

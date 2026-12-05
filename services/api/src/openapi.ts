@@ -113,6 +113,84 @@ export function buildOpenApi() {
         get: { summary: "Latest max-loss invariant report", responses: { 200: ok("InvariantReport"), 503: err("No report yet") } },
       },
       "/status": { get: { summary: "Public status page data", responses: { 200: ok("StatusReport") } } },
+      // ── v2: Hourly Up/Down and refunded trades (PRD v2 §7) ──
+      "/hours": {
+        get: {
+          summary: "Timeline: current and upcoming hours per symbol",
+          parameters: [
+            { name: "symbols", in: "query", required: false, schema: { type: "string" }, description: "Comma-separated; default the Hourly symbols" },
+            { name: "from", in: "query", required: false, schema: { type: "string" }, description: "ISO or unix seconds; default now − 1 h" },
+            { name: "to", in: "query", required: false, schema: { type: "string" }, description: "ISO or unix seconds; default now + 3 h (max window 7 days)" },
+          ],
+          responses: { 200: ok("HourList"), 400: err("Bad window") },
+        },
+      },
+      "/hours/{id}": {
+        get: {
+          summary: "One hour: rule, touch levels and markets, evidence once resolved",
+          parameters: [idParam("id", "Hour id, e.g. NVDA-2026120517")],
+          responses: { 200: ok("HourDetail"), 404: err("No such hour") },
+        },
+      },
+      "/hourly/quote": {
+        post: {
+          summary: "Quote an Hourly Up/Down amount. Debit = amount. Expires in 15 s.",
+          requestBody: { required: true, ...json("HourlyQuoteRequest") },
+          responses: { 200: ok("HourlyQuote"), 400: err("Bad request"), 404: err("No such hour"), 409: err("Hour not open yet"), 422: err("Amount outside $1–$250 or hour closed") },
+        },
+      },
+      "/hourly/build": {
+        post: {
+          summary: "Unsigned v0 tx: oracle price post + take_hour",
+          requestBody: { required: true, ...json("BuildPositionRequest") },
+          responses: { 200: ok("BuildPositionResponse"), 404: err("Quote not found"), 409: err("Not tradable now"), 410: err("Quote expired"), 422: err("Not enough USDC"), 451: err("Not available in this country") },
+        },
+      },
+      "/refunded/quote": {
+        post: {
+          summary: "Quote a refunded trade: leverage, liquidation price, refund level and refund. Or a refusal with the reason.",
+          requestBody: { required: true, ...json("RefundedQuoteRequest") },
+          responses: {
+            200: {
+              description: "A quote, or `{tradable: false, reason}` when none can be sized",
+              content: { "application/json": { schema: { oneOf: [ref("RefundedQuote"), ref("RefundedRefusal")] } } },
+            },
+            400: err("Bad request"),
+            404: err("No such hour"),
+            422: err("Amount outside $10–$250"),
+          },
+        },
+      },
+      "/refunded/prepare": {
+        post: {
+          summary: "Create this hour's touch market for the side if missing (server-signed). Idempotent.",
+          requestBody: { required: true, ...json("PrepareRefundedRequest") },
+          responses: { 200: ok("PrepareRefundedResponse"), 404: err("No such hour"), 409: err("Hour not open or refunded trades closed"), 503: err("Refunded trades paused") },
+        },
+      },
+      "/refunded/build": {
+        post: {
+          summary: "Unsigned v0 tx: oracle price post + open_event_trade on the touch market + register_refunded_trade",
+          requestBody: { required: true, ...json("BuildPositionRequest") },
+          responses: { 200: ok("BuildPositionResponse"), 404: err("Quote not found"), 409: err("Not prepared or not tradable now"), 410: err("Quote expired"), 422: err("Not enough USDC"), 451: err("Not available in this country") },
+        },
+      },
+      "/positions/{id}/submitted": {
+        post: {
+          summary: "Record the signature of a built Hourly or refunded position",
+          parameters: [idParam("id", "Position id (the quote id)")],
+          requestBody: { required: true, ...json("SubmittedRequest") },
+          responses: { 200: ok("PositionView"), 400: err("Bad signature"), 404: err("No such position") },
+        },
+      },
+      "/positions": {
+        get: {
+          summary: "A wallet's Hourly positions and refunded trades",
+          parameters: [{ name: "user", in: "query", required: true, schema: { type: "string" } }],
+          responses: { 200: ok("PositionList"), 400: err("user is required") },
+        },
+      },
+      "/vault": { get: { summary: "Public vault report: LP P&L and fees per symbol, session and weekend", responses: { 200: ok("VaultReport"), 503: err("No report yet") } } },
       "/resolutions": {
         get: {
           summary: "Public resolver log with evidence",

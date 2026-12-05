@@ -1,4 +1,4 @@
-import { PHOENIX_API_URL, type AssetClass } from "@desk/shared";
+import { PHOENIX_API_URL, type AssetClass, type PhoenixCalendar } from "@desk/shared";
 export type { AssetClass };
 
 /** Subset of `GET /v1/view/exchange/markets` that desk.sol reads. */
@@ -103,4 +103,18 @@ export function toPriceE8(price: number): bigint {
   if (!Number.isFinite(price) || price <= 0) throw new RangeError(`bad price ${price}`);
   const [w = "0", f = ""] = price.toFixed(8).split(".");
   return BigInt(w) * 100_000_000n + BigInt(f.padEnd(8, "0").slice(0, 8));
+}
+
+const calendarCache = new Map<string, { at: number; cal: PhoenixCalendar }>();
+const CALENDAR_TTL_MS = 6 * 3_600_000;
+
+/** A Phoenix session calendar (`metadata.calendar.calendarUri`), cached for 6 h. */
+export async function fetchPhoenixCalendar(uri: string, fetchImpl: typeof fetch = fetch): Promise<PhoenixCalendar> {
+  const hit = calendarCache.get(uri);
+  if (hit && Date.now() - hit.at < CALENDAR_TTL_MS) return hit.cal;
+  const res = await fetchImpl(uri, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`calendar ${uri}: HTTP ${res.status}`);
+  const cal = (await res.json()) as PhoenixCalendar;
+  calendarCache.set(uri, { at: Date.now(), cal });
+  return cal;
 }

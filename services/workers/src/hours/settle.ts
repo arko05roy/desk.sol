@@ -2,17 +2,19 @@
  * Hourly claimer and invariant checker (PRD v2 §1 I1–I3, §6.3 steps 6 and 8; V3.4).
  *
  *   hour-claimer       claim_hour for every open HourPosition on a resolved hour (to the user).
+ *   refund-claimer     claim_protection for every refunded trade whose touch market resolved
+ *                      (v1's claimer only knows v1 protection markets).
  *   hour-invariants    I1 debit ≤ amount; I2 liquidated ⇒ refunded; I3 every hour resolved by
  *                      its rule (replayed from price_posts) and paid accordingly; plus the vault
  *                      report (LP P&L and fees per hour, per symbol, by session and weekend).
  */
 import { address, getBase58Decoder, getBase64Encoder, type Address, type Base58EncodedBytes, type KeyPairSigner } from "@solana/kit";
 import { PublicKey, type Connection } from "@solana/web3.js";
-import { gte, hours, inArray, vaultLedger, type Db } from "@desk/db";
-import { buildClaimHour, pmMarketAccounts, router } from "@desk/sdk";
+import { gte, hours, inArray, symbols, vaultLedger, type Db } from "@desk/db";
+import { buildClaimHour, momentAccounts, pmMarketAccounts, router, symbolLookupTableAddresses, tradeAccounts } from "@desk/sdk";
 import type { PmAmmVenue, SimClient } from "@desk/venues";
 import { log } from "../lib/chain.js";
-import { rpc, send } from "../lib/kit.js";
+import { decodeMomentId, rpc, send } from "../lib/kit.js";
 import { hourEvidence } from "./resolver.js";
 
 export interface SettleCtx {
@@ -76,6 +78,61 @@ export async function hourClaimer(ctx: SettleCtx, positions?: Awaited<ReturnType
       claimed++;
     } catch (e) {
       log("hour-claimer", "claim failed", { position: p.address, hour: h.id, error: (e as Error).message.slice(0, 300) });
+    }
+  }
+  return claimed;
+}
+
+/** Refunds: claim_protection on the touch market once it has resolved (YES pays, NO burns). */
+export async function refundClaimer(ctx: SettleCtx): Promise<number> {
+  const links = await refundLinks(ctx.routerProgram);
+  if (!links.length) return 0;
+  const books = await hoursByBook(ctx.db, [...new Set(links.map((l) => l.data.hourBook))]);
+  const tables = new Map((await ctx.db.select().from(symbols)).map((s) => [s.symbol, s.hourLookupTable]));
+  let claimed = 0;
+  for (const l of links) {
+    const h = books.get(l.data.hourBook);
+    if (!h || !SETTLED_STATES.includes(h.state)) continue;
+    try {
+      const t = (await router.fetchEventTrade(rpc(), l.data.trade)).data;
+      if (t.state !== router.TradeState.Open && t.state !== router.TradeState.PerpClosed) continue;
+      const momentId = decodeMomentId(t.momentId as Uint8Array);
+      const symbol = momentId.split("-")[0]!;
+      const m = await momentAccounts({
+        programs: { router: ctx.routerProgram, sim: address(ctx.sim.program.programId.toBase58()) },
+        mint: ctx.mint,
+        symbol,
+        pmMarket: t.pmMarket,
+        marketCreator: ctx.creator.address,
+      });
+      const ta = await tradeAccounts(m, t.user, momentId, t.nonce);
+      const ix = await router.getClaimProtectionInstructionAsync(
+        {
+          caller: ctx.keeper,
+          trade: l.data.trade,
+          user: t.user,
+          userUsdc: ta.userUsdc,
+          mint: ctx.mint,
+          pmProgram: m.programs.pm,
+          pmMarket: t.pmMarket,
+          yesMint: m.yesMint,
+          noMint: m.noMint,
+          pmVault: m.pmVault,
+          escrowUsdc: ta.escrowUsdc,
+          escrowYes: ta.escrowYes,
+          escrowNo: ta.escrowNo,
+        },
+        { programAddress: ctx.routerProgram },
+      );
+      const table = tables.get(symbol);
+      const alt = table
+        ? { table: address(table), addresses: await symbolLookupTableAddresses({ programs: m.programs, mint: ctx.mint, symbol, marketCreator: ctx.creator.address }) }
+        : undefined;
+      const tx = await send([ix], ctx.keeper, alt);
+      log("refund-claimer", "claimed", { trade: l.data.trade, hour: h.id, tx });
+      claimed++;
+    } catch (e) {
+      log("refund-claimer", "claim failed", { trade: l.data.trade, hour: h.id, error: (e as Error).message.slice(0, 300) });
     }
   }
   return claimed;

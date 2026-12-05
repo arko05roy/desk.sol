@@ -473,6 +473,564 @@
         }
       }
     },
+    "/hours": {
+      "get": {
+        "summary": "Timeline: current and upcoming hours per symbol",
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated; default the Hourly symbols"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "ISO or unix seconds; default now − 1 h"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "ISO or unix seconds; default now + 3 h (max window 7 days)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HourList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hours/{id}": {
+      "get": {
+        "summary": "One hour: rule, touch levels and markets, evidence once resolved",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Hour id, e.g. NVDA-2026120517"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HourDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hourly/quote": {
+      "post": {
+        "summary": "Quote an Hourly Up/Down amount. Debit = amount. Expires in 15 s.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HourlyQuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HourlyQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Hour not open yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Amount outside $1–$250 or hour closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hourly/build": {
+      "post": {
+        "summary": "Unsigned v0 tx: oracle price post + take_hour",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildPositionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildPositionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Quote not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not tradable now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not enough USDC",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "451": {
+            "description": "Not available in this country",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/refunded/quote": {
+      "post": {
+        "summary": "Quote a refunded trade: leverage, liquidation price, refund level and refund. Or a refusal with the reason.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundedQuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A quote, or `{tradable: false, reason}` when none can be sized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RefundedQuote"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RefundedRefusal"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Amount outside $10–$250",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/refunded/prepare": {
+      "post": {
+        "summary": "Create this hour's touch market for the side if missing (server-signed). Idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareRefundedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepareRefundedResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such hour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Hour not open or refunded trades closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refunded trades paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/refunded/build": {
+      "post": {
+        "summary": "Unsigned v0 tx: oracle price post + open_event_trade on the touch market + register_refunded_trade",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildPositionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildPositionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Quote not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not prepared or not tradable now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not enough USDC",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "451": {
+            "description": "Not available in this country",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/positions/{id}/submitted": {
+      "post": {
+        "summary": "Record the signature of a built Hourly or refunded position",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Position id (the quote id)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmittedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/positions": {
+      "get": {
+        "summary": "A wallet's Hourly positions and refunded trades",
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "user is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vault": {
+      "get": {
+        "summary": "Public vault report: LP P&L and fees per symbol, session and weekend",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultReport"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No report yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/resolutions": {
       "get": {
         "summary": "Public resolver log with evidence",
@@ -1576,6 +2134,1132 @@
         },
         "required": [
           "signature"
+        ],
+        "additionalProperties": false
+      },
+      "TouchView": {
+        "$id": "#/components/schemas/TouchView",
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "enum": [
+              "down",
+              "up"
+            ]
+          },
+          "level": {
+            "type": "number"
+          },
+          "market": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "dir",
+          "level",
+          "market",
+          "resolution"
+        ],
+        "additionalProperties": false
+      },
+      "HourView": {
+        "$id": "#/components/schemas/HourView",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "assetClass": {
+            "type": "string",
+            "enum": [
+              "equities",
+              "commodities",
+              "fx"
+            ]
+          },
+          "hourStart": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "endTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "session": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "REOPEN"
+            ]
+          },
+          "sessionLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "busyLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "OPEN",
+              "CLOSING",
+              "RESOLVED",
+              "SKIPPED"
+            ]
+          },
+          "ruleText": {
+            "type": "string"
+          },
+          "openPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "upPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "downPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cutoffTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "refundCutoffTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "UP",
+                  "DOWN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "assetClass",
+          "hourStart",
+          "endTs",
+          "session",
+          "sessionLabel",
+          "busyLabel",
+          "status",
+          "ruleText",
+          "openPrice",
+          "price",
+          "upPrice",
+          "downPrice",
+          "cutoffTs",
+          "refundCutoffTs",
+          "tradable",
+          "reason",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "HourList": {
+        "$id": "#/components/schemas/HourList",
+        "type": "object",
+        "properties": {
+          "hours": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourView"
+            }
+          }
+        },
+        "required": [
+          "hours"
+        ],
+        "additionalProperties": false
+      },
+      "HourDetail": {
+        "$id": "#/components/schemas/HourDetail",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "assetClass": {
+            "type": "string",
+            "enum": [
+              "equities",
+              "commodities",
+              "fx"
+            ]
+          },
+          "hourStart": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "endTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "session": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "REOPEN"
+            ]
+          },
+          "sessionLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "busyLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "OPEN",
+              "CLOSING",
+              "RESOLVED",
+              "SKIPPED"
+            ]
+          },
+          "ruleText": {
+            "type": "string"
+          },
+          "openPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "upPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "downPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cutoffTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "refundCutoffTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "UP",
+                  "DOWN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updownMarket": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "touch": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TouchView"
+            }
+          },
+          "evidence": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "liquidity": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "assetClass",
+          "hourStart",
+          "endTs",
+          "session",
+          "sessionLabel",
+          "busyLabel",
+          "status",
+          "ruleText",
+          "openPrice",
+          "price",
+          "upPrice",
+          "downPrice",
+          "cutoffTs",
+          "refundCutoffTs",
+          "tradable",
+          "reason",
+          "result",
+          "updownMarket",
+          "touch",
+          "evidence",
+          "liquidity"
+        ],
+        "additionalProperties": false
+      },
+      "HourlyQuoteRequest": {
+        "$id": "#/components/schemas/HourlyQuoteRequest",
+        "type": "object",
+        "properties": {
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "amountUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "hourId",
+          "side",
+          "amountUsd"
+        ],
+        "additionalProperties": false
+      },
+      "HourlyQuote": {
+        "$id": "#/components/schemas/HourlyQuote",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "tokensOut": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "ifRight": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "price": {
+            "type": "number"
+          },
+          "pmFee": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "minOut": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "hourId",
+          "side",
+          "amount",
+          "tokensOut",
+          "ifRight",
+          "price",
+          "pmFee",
+          "minOut",
+          "expiresAt",
+          "tradable",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "BuildPositionRequest": {
+        "$id": "#/components/schemas/BuildPositionRequest",
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "user": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 44
+          }
+        },
+        "required": [
+          "quoteId",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "BuildPositionResponse": {
+        "$id": "#/components/schemas/BuildPositionResponse",
+        "type": "object",
+        "properties": {
+          "positionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "tx": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "positionId",
+          "tx"
+        ],
+        "additionalProperties": false
+      },
+      "RefundedQuoteRequest": {
+        "$id": "#/components/schemas/RefundedQuoteRequest",
+        "type": "object",
+        "properties": {
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "amountUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "hourId",
+          "side",
+          "amountUsd"
+        ],
+        "additionalProperties": false
+      },
+      "RefundedQuote": {
+        "$id": "#/components/schemas/RefundedQuote",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "leverage": {
+            "type": "number"
+          },
+          "margin": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "notional": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "markPrice": {
+            "type": "number"
+          },
+          "liqPrice": {
+            "type": "number"
+          },
+          "level": {
+            "type": "number"
+          },
+          "refund": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "refundCost": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "feesEst": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "debit": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "prepared": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "hourId",
+          "side",
+          "amount",
+          "leverage",
+          "margin",
+          "notional",
+          "markPrice",
+          "liqPrice",
+          "level",
+          "refund",
+          "refundCost",
+          "feesEst",
+          "debit",
+          "prepared",
+          "expiresAt",
+          "tradable",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RefundedRefusal": {
+        "$id": "#/components/schemas/RefundedRefusal",
+        "type": "object",
+        "properties": {
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "tradable": {
+            "type": "boolean",
+            "const": false
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hourId",
+          "side",
+          "tradable",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "PrepareRefundedRequest": {
+        "$id": "#/components/schemas/PrepareRefundedRequest",
+        "type": "object",
+        "properties": {
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          }
+        },
+        "required": [
+          "hourId",
+          "side"
+        ],
+        "additionalProperties": false
+      },
+      "PrepareRefundedResponse": {
+        "$id": "#/components/schemas/PrepareRefundedResponse",
+        "type": "object",
+        "properties": {
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "touchMarket": {
+            "type": "string"
+          },
+          "level": {
+            "type": "number"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "tx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "hourId",
+          "side",
+          "touchMarket",
+          "level",
+          "created",
+          "tx"
+        ],
+        "additionalProperties": false
+      },
+      "PositionView": {
+        "$id": "#/components/schemas/PositionView",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "HOURLY",
+              "REFUNDED"
+            ]
+          },
+          "user": {
+            "type": "string"
+          },
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "pda": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "QUOTED",
+              "SIGNED",
+              "LIVE",
+              "CLOSING",
+              "SETTLED",
+              "FAILED"
+            ]
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "debit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payout": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pnl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leverage": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "liqPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "level": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "refunded": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "openTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "settledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "user",
+          "hourId",
+          "symbol",
+          "side",
+          "amount",
+          "pda",
+          "state",
+          "tokens",
+          "debit",
+          "payout",
+          "pnl",
+          "leverage",
+          "liqPrice",
+          "level",
+          "refunded",
+          "openTx",
+          "createdAt",
+          "settledAt"
+        ],
+        "additionalProperties": false
+      },
+      "PositionList": {
+        "$id": "#/components/schemas/PositionList",
+        "type": "object",
+        "properties": {
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PositionView"
+            }
+          }
+        },
+        "required": [
+          "positions"
+        ],
+        "additionalProperties": false
+      },
+      "VaultReport": {
+        "$id": "#/components/schemas/VaultReport",
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "hours": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "pnl": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              "fees": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              }
+            },
+            "required": [
+              "hours",
+              "pnl",
+              "fees"
+            ],
+            "additionalProperties": false
+          },
+          "bySymbol": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "hours": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "pnl": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "fees": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              },
+              "required": [
+                "hours",
+                "pnl",
+                "fees"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "bySession": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "hours": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "pnl": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "fees": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              },
+              "required": [
+                "hours",
+                "pnl",
+                "fees"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "weekend": {
+            "type": "object",
+            "properties": {
+              "hours": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "pnl": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              "fees": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              }
+            },
+            "required": [
+              "hours",
+              "pnl",
+              "fees"
+            ],
+            "additionalProperties": false
+          },
+          "weekday": {
+            "type": "object",
+            "properties": {
+              "hours": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "pnl": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              "fees": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              }
+            },
+            "required": [
+              "hours",
+              "pnl",
+              "fees"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "checkedAt",
+          "total",
+          "bySymbol",
+          "bySession",
+          "weekend",
+          "weekday"
+        ],
+        "additionalProperties": false
+      },
+      "HourLiveMessage": {
+        "$id": "#/components/schemas/HourLiveMessage",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "hour"
+          },
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "upPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "downPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "secondsLeft": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "hourId",
+          "upPrice",
+          "downPrice",
+          "secondsLeft"
         ],
         "additionalProperties": false
       }

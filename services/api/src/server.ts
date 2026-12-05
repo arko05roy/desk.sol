@@ -7,6 +7,7 @@ import { buildOpenApi } from "./openapi.js";
 import { cronRoutes } from "./routes/cron.js";
 import { liveRoutes } from "./routes/live.js";
 import { INVARIANT_KEY, publicRoutes } from "./routes/public.js";
+import { hoursRoutes } from "./routes/hours.js";
 import { momentsRoutes } from "./routes/moments.js";
 import { quoteRoutes } from "./routes/quote.js";
 import { tradesRoutes } from "./routes/trades.js";
@@ -37,6 +38,7 @@ export async function buildServer(deps: Deps) {
     await liveRoutes(a, deps);
     await publicRoutes(a, deps);
     await cronRoutes(a, deps);
+    await hoursRoutes(a, deps);
   });
   return app;
 }
