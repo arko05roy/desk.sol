@@ -211,3 +211,67 @@ export const indexerCursors = pgTable("indexer_cursors", {
   state: jsonb("state").notNull().default({}),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/**
+ * One symbol × one hour (PRD v2 §3.1, §6.1). Id `{SYMBOL}-{YYYYMMDDHH}` (UTC start). The chain
+ * (HourBook, pm-AMM markets) is the source of truth; this row carries the schedule, the
+ * published rule, and the resolution evidence.
+ */
+export const hours = pgTable(
+  "hours",
+  {
+    id: text("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    assetClass: text("asset_class").notNull(),
+    hourStart: ts("hour_start").notNull(),
+    endTs: ts("end_ts").notNull(),
+    /** OPEN | CLOSED | REOPEN (@desk/shared hourSession). */
+    session: text("session").notNull(),
+    sessionFlags: integer("session_flags").notNull().default(0),
+    /** Off-hours price bound, bps from the last session price (1 / max leverage). */
+    boundBps: integer("bound_bps").notNull(),
+    busyLabel: text("busy_label"),
+    ruleText: text("rule_text").notNull(),
+    /** CREATING → OPEN → LP_WITHDRAWN → RESOLVED → LP_RECLAIMED; SKIPPED if never created. */
+    state: text("state").notNull(),
+    skipReason: text("skip_reason"),
+    marketId: money("market_id"),
+    updownMarket: text("updown_market"),
+    hourBook: text("hour_book"),
+    createTx: text("create_tx"),
+    seededUsdc: money("seeded_usdc"),
+    /** From the HourBook (the sim price after the post in the creation tx). */
+    openPriceE8: money("open_price_e8"),
+    openPublishTs: bigint("open_publish_ts", { mode: "number" }),
+    downLevelE8: money("down_level_e8"),
+    upLevelE8: money("up_level_e8"),
+    touchDownMarket: text("touch_down_market"),
+    touchUpMarket: text("touch_up_market"),
+    resolutionUpdown: resolutionSide("resolution_updown"),
+    resolutionTouchDown: resolutionSide("resolution_touch_down"),
+    resolutionTouchUp: resolutionSide("resolution_touch_up"),
+    evidence: jsonb("evidence"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("hours_symbol_start").on(t.symbol, t.hourStart), index("hours_state").on(t.state), index("hours_end").on(t.endTs)],
+);
+
+/** The LP key's money in and out of every hour and touch market (PRD v2 §4 "vault"). */
+export const vaultLedger = pgTable(
+  "vault_ledger",
+  {
+    id: serial("id").primaryKey(),
+    hourId: text("hour_id").references(() => hours.id),
+    market: text("market").notNull(),
+    /** SEED | WITHDRAW | REDEEM | CLAIM | RESIDUAL */
+    kind: text("kind").notNull(),
+    /** USDC into the LP wallet (+) or out of it (−), base units. */
+    usdcDelta: money("usdc_delta").notNull(),
+    /** Outcome tokens moved, e.g. {yes: "123", no: "0"}. */
+    tokens: jsonb("tokens"),
+    tx: text("tx").notNull(),
+    ts: ts("ts").notNull().defaultNow(),
+  },
+  (t) => [index("vault_ledger_hour").on(t.hourId), uniqueIndex("vault_ledger_tx_market_kind").on(t.tx, t.market, t.kind)],
+);

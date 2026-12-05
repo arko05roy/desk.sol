@@ -3,6 +3,7 @@
  * confirmation hangs against the Helius devnet RPC), and trade discovery from chain.
  */
 import {
+  AccountRole,
   address,
   appendTransactionMessageInstructions,
   compressTransactionMessageUsingAddressLookupTables,
@@ -86,4 +87,26 @@ export async function allTrades(routerProgram: Address): Promise<ChainTrade[]> {
 
 export async function accountExists(a: Address): Promise<boolean> {
   return (await rpc().getAccountInfo(address(a), { encoding: "base64" }).send()).value !== null;
+}
+
+/**
+ * web3.js instruction → kit instruction, attaching kit signers for the given keys so one
+ * kit transaction can mix pm-AMM SDK (web3.js) and Codama (kit) instructions.
+ */
+export function fromWeb3(
+  ix: import("@solana/web3.js").TransactionInstruction,
+  signers: KeyPairSigner[] = [],
+): Instruction {
+  const bySigner = new Map(signers.map((s) => [s.address as string, s]));
+  return {
+    programAddress: address(ix.programId.toBase58()),
+    accounts: ix.keys.map((k) => {
+      const a = address(k.pubkey.toBase58());
+      const signer = k.isSigner ? bySigner.get(a) : undefined;
+      if (k.isSigner && !signer) throw new Error(`fromWeb3: no signer for ${a}`);
+      const role = k.isSigner ? (k.isWritable ? AccountRole.WRITABLE_SIGNER : AccountRole.READONLY_SIGNER) : k.isWritable ? AccountRole.WRITABLE : AccountRole.READONLY;
+      return signer ? { address: a, role, signer } : { address: a, role };
+    }),
+    data: new Uint8Array(ix.data),
+  };
 }

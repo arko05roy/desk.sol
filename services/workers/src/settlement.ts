@@ -37,6 +37,10 @@ export interface Ctx {
   marketCreator: Address;
   admin: KeyPairSigner;
   keeper: KeyPairSigner;
+  /** v2: signs the price post in hour-creation transactions. */
+  oracle: KeyPairSigner;
+  /** v2: the pm-AMM market creator (resolver key), also the hours' LP. */
+  creator: KeyPairSigner;
   /** Resolver-authority pm venue (creates, seeds and resolves markets). */
   pm: PmAmmVenue;
   sim: SimClient;

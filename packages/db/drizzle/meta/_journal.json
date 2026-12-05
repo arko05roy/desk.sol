@@ -15,6 +15,13 @@
       "when": 1796482598333,
       "tag": "0001_v2_markets",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796487425594,
+      "tag": "0002_hours",
+      "breakpoints": true
     }
   ]
 }

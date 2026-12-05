@@ -17,6 +17,7 @@ import { runCalendarSync } from "./calendar-sync.js";
 import { connect, env, loadRole, log, simClient } from "./lib/chain.js";
 import { allTrades, roleSigner, rpc } from "./lib/kit.js";
 import { indexPricePosts } from "./price-indexer.js";
+import { hourCreator } from "./hours/creator.js";
 import { createAlerter, heartbeat, keeperLag, RESOLVER_LAG_ALERT_S, stalePrices } from "./ops.js";
 import { claimer, invariantChecker, keeper, liquidator, marketCreator, resolver, snapshots, type Ctx } from "./settlement.js";
 
@@ -41,6 +42,8 @@ export async function createCtx(): Promise<Ctx & { close: () => Promise<void>; r
     marketCreator: cfg.marketCreator,
     admin: await roleSigner("admin"),
     keeper: await roleSigner("keeper"),
+    oracle: await roleSigner("oracle"),
+    creator: await roleSigner("resolver"),
     pm: new PmAmmVenue({ rpcUrl: env.rpcUrl(), programId: PMAMM_PROGRAM_ID, collateralMint: cfg.mint, authority: loadRole("resolver") }),
     sim: simClient(conn),
     seedUsd: Number(process.env.PROTECTION_SEED_USD ?? PROTECTION_DEFAULTS.seedUsd),
@@ -87,6 +90,8 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
       if (process.env.SENTRY_DSN) Sentry.captureException(e, { tags: { job: name } });
     }
   };
+  // v2: open this hour's markets first, so the creation tx's price post leads the hour.
+  if (process.env.HOURS_ENABLED !== "false") await step("hour-creator", () => hourCreator(ctx));
   await step("market-creator", () => marketCreator(ctx));
   await step("snapshots", () => snapshots(ctx));
   let trades: Awaited<ReturnType<typeof allTrades>> | undefined;

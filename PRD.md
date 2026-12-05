@@ -269,7 +269,7 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 - **V2.3** ✅ tx sizes, see `docs/tx-size.md`: `take_hour` 872 B, refunded open 947 B with the per-symbol ALT, hour creation 1,066 B and ≤ 843k CU in one tx. **Check:** `take_hour` and `open_refunded_trade` each fit one tx; record in `docs/tx-size.md`.
 
 ### Phase V3: Hour workers
-- **V3.1** hour-creator. **Check:** 3 symbols × 6 consecutive hours created within 60 s of HH:00, open price = the post in the same tx.
+- **V3.1** 🟡 hour-creator (`services/workers/src/hours/{plan,creator}.ts`, `hours` + `vault_ledger` tables). One tx per hour: price post + `initialize_market` + `deposit_liquidity` + `init_hour_book`, ~565k CU. First devnet round 2026-12-05 16:20 UTC (10-min test hours, 50 mUSDC seed): NVDA, GOLD, SKHY created 3 s after the boundary, sessions CLOSED (Saturday), all three opens match the post in their own tx. The 6-hour run is folded into the V3.4 run. **Check:** 3 symbols × 6 consecutive hours created within 60 s of HH:00, open price = the post in the same tx.
 - **V3.2** lp-withdrawer + lp-reclaimer + `vault_ledger`. **Check:** after resolution the LP key's USDC + claimable equals ledger total to the base unit; a direct swap after T−120 s fails for lack of liquidity.
 - **V3.3** hour-resolver (Up/Down + touch) with evidence. **Check:** resolutions match a replay of `price_posts`; tie → NO tested.
 - **V3.4** claimer + invariant-checker (I1–I3, vault report). **Check:** `/invariants` green on a 3-hour run.
