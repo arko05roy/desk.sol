@@ -131,7 +131,8 @@ pub struct InitHourBook<'info> {
     pub hour_book: Box<Account<'info, HourBook>>,
     #[account(owner = config.sim_program @ RouterError::WrongProgram)]
     pub sim_market: Box<Account<'info, SimMarket>>,
-    /// CHECK: parsed and checked in the handler.
+    /// CHECK: parsed and checked in the handler. The system program here means "no Up/Down
+    /// market": a refund-only window (PRD V8).
     pub updown_market: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
@@ -144,7 +145,12 @@ pub fn handle_init_hour_book(mut ctx: Context<InitHourBook>, args: InitHourBookA
     // Created at its start (the tick runs every minute), never ahead of time or late.
     require!(now >= args.hour_start - 120 && now < args.end_ts, RouterError::BadHour);
     require!(a.sim_market.symbol == args.symbol && a.sim_market.active, RouterError::BadSimMarket);
-    check_our_market(&a.updown_market, &a.config, args.end_ts, now)?;
+    let updown = if a.updown_market.key() == anchor_lang::system_program::ID {
+        Pubkey::default()
+    } else {
+        check_our_market(&a.updown_market, &a.config, args.end_ts, now)?;
+        a.updown_market.key()
+    };
 
     // The open price is the sim's price right now: the relay post earlier in this
     // transaction (or the devnet override in test mode).
@@ -159,7 +165,7 @@ pub fn handle_init_hour_book(mut ctx: Context<InitHourBook>, args: InitHourBookA
     b.sim_market = a.sim_market.key();
     b.open_e8 = open_e8;
     b.open_publish_ts = open_ts;
-    b.updown_market = a.updown_market.key();
+    b.updown_market = updown;
     b.down_level_e8 = 0;
     b.up_level_e8 = 0;
     b.touch_down_market = Pubkey::default();

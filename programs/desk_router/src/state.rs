@@ -93,7 +93,8 @@ pub const SYMBOL_LEN: usize = 16;
 
 /// Hour market lengths the router accepts: 5 min (pm-AMM's minimum, test mode) to 1 hour.
 pub const MIN_HOUR_LEN_S: i64 = 300;
-pub const MAX_HOUR_LEN_S: i64 = 3_600;
+/// Up to 24 h: refund windows (no Up/Down market) can span several hours (PRD V8).
+pub const MAX_HOUR_LEN_S: i64 = 86_400;
 
 /// `HourBook.session_flags` bits (from `@desk/shared` hourSession and calendar-sync).
 pub const SESSION_CLOSED: u8 = 1;

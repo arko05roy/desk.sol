@@ -143,6 +143,7 @@ export type InitHourBookAsyncInput<
   config?: TAccountConfig;
   hourBook: TAccountHourBook;
   simMarket: TAccountSimMarket;
+  /** market": a refund-only window (PRD V8). */
   updownMarket: TAccountUpdownMarket;
   systemProgram?: TAccountSystemProgram;
   symbol: InitHourBookInstructionDataArgs["symbol"];
@@ -278,6 +279,7 @@ export type InitHourBookInput<
   config: TAccountConfig;
   hourBook: TAccountHourBook;
   simMarket: TAccountSimMarket;
+  /** market": a refund-only window (PRD V8). */
   updownMarket: TAccountUpdownMarket;
   systemProgram?: TAccountSystemProgram;
   symbol: InitHourBookInstructionDataArgs["symbol"];
@@ -406,6 +408,7 @@ export type ParsedInitHourBookInstruction<
     config: TAccountMetas[1];
     hourBook: TAccountMetas[2];
     simMarket: TAccountMetas[3];
+    /** market": a refund-only window (PRD V8). */
     updownMarket: TAccountMetas[4];
     systemProgram: TAccountMetas[5];
   };

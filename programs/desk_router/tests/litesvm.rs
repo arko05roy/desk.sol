@@ -982,8 +982,8 @@ fn hour_book_guards() {
     // Hour shorter than its market / mismatched end.
     let i = e.init_book_ix(&c.pubkey(), HOUR_START, HOUR_END - 60, &ok.market);
     assert_err(e.send(&[i], &[&c]), "BadHour");
-    // Longer than an hour.
-    let i = e.init_book_ix(&c.pubkey(), HOUR_START - 3_000, HOUR_END, &ok.market);
+    // Longer than the 24 h maximum.
+    let i = e.init_book_ix(&c.pubkey(), HOUR_END - 86_401, HOUR_END, &ok.market);
     assert_err(e.send(&[i], &[&c]), "BadHour");
     // Created too early.
     let i = e.init_book_ix(&c.pubkey(), NOW + 500, NOW + 500 + 300, &short.market);
@@ -1048,6 +1048,35 @@ fn refunded_trade_level_check() {
     // Refund cutoff.
     e.set_time(HOUR_END - REFUND_CUTOFF as i64);
     assert_err(e.open_refunded(&u, &h, &down_touch, 7, Side::Up, 10 * USDC, 50_000, close_by), "HourCutoff");
+}
+
+/// PRD V8: a refund-only window has no Up/Down market (system program passed as "none"),
+/// can run 4 h, and takes refunded trades; Hourly takes against it are refused.
+#[test]
+fn refund_only_window() {
+    let mut e = Env::new();
+    e.hours();
+    let end = HOUR_START + 4 * 3_600;
+    let c = e.creator.insecure_clone();
+    let i = e.init_book_ix(&c.pubkey(), HOUR_START, end, &SYSTEM);
+    e.send(&[i], &[&c]).unwrap();
+    let book = Env::book_addr("NVDA", HOUR_START);
+    let b: HourBook = HourBook::try_deserialize(&mut e.svm.get_account(&book).unwrap().data.as_slice()).unwrap();
+    assert_eq!(b.updown_market, Pubkey::default());
+    assert_eq!(b.end_ts, end);
+
+    let down_touch = e.create_pm_market_at(130, 300 * USDC, end, 1_000);
+    let h = Hour { book, updown: down_touch };
+    e.set_touch(&h, TouchDir::Down, &down_touch.market, 85 * 100_000_000).unwrap();
+    let u = e.user(500 * USDC);
+    let close_by = end - CLOSE_LEAD as i64;
+    let t = e.open_refunded(&u, &h, &down_touch, 1, Side::Up, 10 * USDC, 50_000, close_by).unwrap();
+    let link: RefundLink = RefundLink::try_deserialize(&mut e.svm.get_account(&pda(&[b"refund", t.pda.as_ref()], &desk_router::ID)).unwrap().data.as_slice()).unwrap();
+    assert_eq!((link.hour_book, link.level_e8), (book, 85 * 100_000_000));
+
+    // No Up/Down market: an Hourly take against this window fails.
+    let none = Hour { book, updown: Pm { market: SYSTEM, yes: SYSTEM, no: SYSTEM, vault: SYSTEM } };
+    assert!(e.take(&u, &none, 2, Side::Up, 5 * USDC, 1).is_err());
 }
 
 /// Tiny deterministic RNG (no extra dev-dependency).
