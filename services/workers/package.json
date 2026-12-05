@@ -15,6 +15,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
+    "dev": "tsx src/dev.ts",
     "market-sync": "tsx src/market-sync.ts",
     "price-relay": "tsx src/price-relay.ts",
     "calendar-sync": "tsx src/calendar-sync.ts",
