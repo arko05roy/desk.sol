@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chainMomentId, hourStatus, hourTradability, hourWindow, sessionLabel } from "./hours-view.js";
+import { chainMomentId, hourStatus, hourTradability, hourWindow, refundDistanceFor, sessionLabel } from "./hours-view.js";
 
 const end = new Date("2026-12-05T18:00:00Z");
 const row = { state: "OPEN", endTs: end, updownMarket: "M", skipReason: null };
@@ -48,5 +48,18 @@ describe("labels and ids", () => {
     expect(hourWindow({}, now)).toEqual({ from: at("2026-12-05T16:00:00Z"), to: at("2026-12-05T20:00:00Z") });
     expect(hourWindow({ from: "garbage" }, now)).toBeNull();
     expect(hourWindow({ from: "2026-12-01T00:00:00Z", to: "2026-12-20T00:00:00Z" }, now)).toBeNull();
+  });
+});
+
+describe("refund distance (PRD V8)", () => {
+  it("keeps the symbol distance when it clears mm + buffer", () => {
+    expect(refundDistanceFor("NVDA", "OPEN", 500, 250)).toBe(400);
+  });
+  it("widens past maintenance margin on 10x and 5x markets", () => {
+    expect(refundDistanceFor("AMD", "OPEN", 1000, 500)).toBe(600);
+    expect(refundDistanceFor("CSCO", "CLOSED", 2000, 1000)).toBe(1100);
+  });
+  it("never narrows off-hours inside mm + buffer (100x FX)", () => {
+    expect(refundDistanceFor("EURUSD", "CLOSED", 100, 50)).toBe(150);
   });
 });

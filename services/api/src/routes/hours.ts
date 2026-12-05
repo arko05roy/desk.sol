@@ -77,7 +77,7 @@ import {
 } from "@desk/shared";
 import { fetchPhoenixCalendar, marketState, quoteSwap } from "@desk/venues";
 import type { Deps } from "../deps.js";
-import { chainMomentId, hourStatus, hourTradability, hourWindow, sessionLabel } from "../hours-view.js";
+import { chainMomentId, hourStatus, refundDistanceFor, hourTradability, hourWindow, sessionLabel } from "../hours-view.js";
 import { sendSigned } from "../send.js";
 import { INVARIANT_KEY } from "./public.js";
 import { chainState, countryOf, pricePostIx } from "./trades.js";
@@ -215,13 +215,13 @@ function touchFor(side: "UP" | "DOWN", book: router.HourBook | null) {
 }
 
 /** Opening price (bps) of the hour's touch market for a side, from the time left now. */
-function priorFor(row: HourRow, book: router.HourBook, side: "UP" | "DOWN", now: Date): number {
+function priorFor(row: HourRow, book: router.HourBook, side: "UP" | "DOWN", now: Date, mmBps: number): number {
   const sigma = (HOURLY_SIGMA_BPS[row.symbol] ?? DEFAULT_HOURLY_SIGMA_BPS) * (row.session === "OPEN" ? 1 : CLOSED_SIGMA_FACTOR);
-  return touchPrior({ distanceBps: distanceFor(row), sigmaHourlyBps: sigma, remainingS: Number(book.endTs) - Math.floor(now.getTime() / 1000), dir: side === "UP" ? "down" : "up" });
+  return touchPrior({ distanceBps: distanceFor(row, mmBps), sigmaHourlyBps: sigma, remainingS: Number(book.endTs) - Math.floor(now.getTime() / 1000), dir: side === "UP" ? "down" : "up" });
 }
 
-function distanceFor(row: HourRow): number {
-  return refundDistanceBps(REFUND_DISTANCE_BPS[row.symbol] ?? DEFAULT_REFUND_DISTANCE_BPS, row.session !== "OPEN", row.boundBps);
+function distanceFor(row: HourRow, mmBps: number): number {
+  return refundDistanceFor(row.symbol, row.session, row.boundBps, mmBps);
 }
 
 // ─── positions ───────────────────────────────────────────────────────────────────────────
@@ -339,11 +339,11 @@ async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Prom
     if (!sym) throw new HttpError(404, "no such symbol");
     await ensureSymbolTable(deps, sym);
     const dir = side === "UP" ? "down" : "up";
-    const distance = distanceFor(row);
+    const distance = distanceFor(row, sym.mmBps);
     const levels = touchLevels(book.openE8, distance);
     const levelE8 = dir === "down" ? levels.downE8 : levels.upE8;
     const endS = Number(book.endTs);
-    const prior = priorFor(row, book, side, now);
+    const prior = priorFor(row, book, side, now, sym.mmBps);
     const marketId = randomBytes(6).readUIntBE(0, 6);
     const market = pm.client.marketPda(marketId);
     const creatorPk = new PublicKey(creator.address);
@@ -664,12 +664,12 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     if (!sym) return reply.code(404).send({ error: "no such symbol" });
 
     const touch = touchFor(side, book);
-    const levels = touchLevels(book.openE8, distanceFor(row));
+    const levels = touchLevels(book.openE8, distanceFor(row, sym.mmBps));
     const levelE8 = touch?.levelE8 ?? (side === "UP" ? levels.downE8 : levels.upE8);
     const account = touch ? await deps.chain.pmMarket(touch.market) : null;
     const nowS = Math.floor(now.getTime() / 1000);
     // Before prepare: price the refund at the touch prior the market will open with (preview).
-    const prior = priorFor(row, book, side, now);
+    const prior = priorFor(row, book, side, now, sym.mmBps);
     const buyYes = account
       ? (n: bigint) => {
           const s = quoteSwap(account, "usdcToYes", Number(n), nowS);

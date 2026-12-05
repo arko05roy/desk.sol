@@ -2,7 +2,8 @@
  * v2 hour presentation and tradability (PRD v2 §3.1, §7). Pure; brand voice for reasons:
  * short, plain, no jargon.
  */
-import { HOUR_DEFAULTS, HOURLY_QUOTE_CUTOFF_S, type HourView } from "@desk/shared";
+import { refundDistanceBps } from "@desk/quote";
+import { DEFAULT_REFUND_DISTANCE_BPS, HOUR_DEFAULTS, HOURLY_QUOTE_CUTOFF_S, REFUND_DISTANCE_BPS, type HourView } from "@desk/shared";
 import type { hours } from "@desk/db";
 
 type HourRow = typeof hours.$inferSelect;
@@ -77,4 +78,17 @@ export function hourWindow(q: { from?: string; to?: string }, now: Date): { from
   const to = parse(q.to, new Date(now.getTime() + 3 * 3_600_000));
   if (!from || !to || to < from || to.getTime() - from.getTime() > 7 * 86_400_000) return null;
   return { from, to };
+}
+
+/** A refund level must sit beyond maintenance margin by at least this (PRD V8). */
+export const REFUND_MM_BUFFER_BPS = 100;
+
+/**
+ * Distance from the open to a refund level, bps. The symbol's distance (narrowed off-hours to
+ * the session bound), but never inside mm + buffer: the refunded quote refuses levels within
+ * mm + ε of entry, so a fixed 4% level could never quote on a 10x (mm 5%) or 5x (mm 10%) market.
+ */
+export function refundDistanceFor(symbol: string, session: string, boundBps: number, mmBps: number): number {
+  const d = refundDistanceBps(REFUND_DISTANCE_BPS[symbol] ?? DEFAULT_REFUND_DISTANCE_BPS, session !== "OPEN", boundBps);
+  return Math.max(d, mmBps + REFUND_MM_BUFFER_BPS);
 }
