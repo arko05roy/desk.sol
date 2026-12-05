@@ -629,3 +629,45 @@ body:has(.app) { --gutter: 0px; }
   .hl-clock .v { font-size: 1.25rem; }
 }
 .tbl-h { margin: 40px 0 12px; font-size: 1.1rem; font-weight: 500; letter-spacing: -0.01em; }
+
+/* ── Trade tab (PRD V8.4) ── */
+.tt-grid { padding-top: 12px; }
+.tt-markets { display: grid; gap: 12px; }
+.tt-filter { display: grid; gap: 10px; }
+.tt-filter .htabs { grid-template-columns: repeat(4, 1fr); }
+.tt-search { width: 100%; min-height: 42px; padding: 0 14px; border: 0; border-radius: 10px; background: rgb(231 233 214 / 0.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--paper); font: 400 0.95rem var(--font-sans); }
+.tt-search:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
+.tt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: min(56vh, 560px); overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); padding: 4px; }
+.tt-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; transition: background-color 0.15s ease; }
+.tt-row[aria-selected="true"] { background: rgb(231 233 214 / 0.09); box-shadow: inset 2px 0 0 var(--brand, var(--signal)); }
+@media (hover: hover) { .tt-row:hover:not([aria-selected="true"]) { background: rgb(231 233 214 / 0.04); } }
+.tt-row .mrow-name b { font-size: 0.98rem; }
+.tt-row .mrow-name span { font-size: 0.78rem; color: var(--ash); }
+.tt-px { font-size: 0.98rem; }
+.tt-lev { font-size: 0.75rem; color: var(--ash); min-width: 68px; text-align: right; }
+.tt-none { padding: 18px; color: var(--ash); }
+.tt-switch { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--signal-bg); box-shadow: inset 0 0 0 1px rgb(198 244 50 / 0.25); cursor: pointer; position: relative; }
+.tt-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tt-switch-ui { width: 40px; height: 24px; border-radius: 12px; background: rgb(231 233 214 / 0.16); position: relative; transition: background-color 0.18s ease; }
+.tt-switch-ui::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--paper); transition: transform 0.18s ease; }
+.tt-switch input:checked + .tt-switch-ui { background: var(--signal); }
+.tt-switch input:checked + .tt-switch-ui::after { transform: translateX(16px); background: #11140a; }
+.tt-switch input:focus-visible + .tt-switch-ui { outline: 2px solid var(--signal); outline-offset: 2px; }
+.tt-switch b { display: block; font-weight: 500; }
+.tt-switch small { display: block; color: var(--paper-2); font-size: 0.8rem; margin-top: 2px; }
+.tt-levv { font-size: 1.1rem; }
+.tt-range { width: 100%; accent-color: var(--signal); }
+.tt-range-ends { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--ash); }
+.tt-pos { margin-top: 32px; display: grid; gap: 10px; }
+.tt-pos-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tt-pos-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.tt-pos-row .mrow-name span { font-size: 0.8rem; color: var(--ash); }
+.tt-pos-v { display: grid; justify-items: end; gap: 2px; }
+.tt-pos-v .v { font-size: 1.05rem; }
+.tt-pos-fail { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 640px) {
+  .tt-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .tt-lev { display: none; }
+  .tt-pos-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .tt-pos-row .abtn { grid-column: 1 / -1; }
+}

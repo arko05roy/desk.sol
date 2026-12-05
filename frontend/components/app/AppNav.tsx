@@ -12,15 +12,15 @@ import { Dialog } from "./Dialog";
 
 const LINKS = [
   { href: "/app", label: "This week" },
-  { href: "/app/hourly", label: "Hourly" },
+  { href: "/app/trade", label: "Trade" },
   { href: "/app/trades", label: "Your trades" },
 ];
 
 const isActive = (path: string | null, href: string) =>
   href === "/app"
     ? path === "/app" || !!path?.startsWith("/app/m/")
-    : href === "/app/hourly"
-      ? !!path?.startsWith("/app/hourly") || !!path?.startsWith("/app/h/")
+    : href === "/app/trade"
+      ? !!path?.startsWith("/app/trade")
       : !!path?.startsWith(href) || !!path?.startsWith("/app/t/") || !!path?.startsWith("/app/p/");
 
 /** Static shell for the prerender; the live nav (with the current page marked) replaces it. */

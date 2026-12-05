@@ -7,7 +7,7 @@ import "./app.css";
 
 export const metadata: Metadata = {
   title: { default: "This week · desk.sol", template: "%s · desk.sol" },
-  description: "Earnings trades with a fixed max loss, and hourly Up/Down trades, settled on Solana.",
+  description: "Earnings trades with a fixed max loss, and Up/Down on any listed market with a refund if liquidated, settled on Solana.",
 };
 
 export default function AppLayout({ children }: LayoutProps<"/app">) {

@@ -93,8 +93,8 @@ export function TradesScreen() {
                 See this week
               </Link>
             )}
-            <Link className="abtn abtn-signal" href="/app/hourly">
-              Trade this hour <span className="arr" aria-hidden="true">→</span>
+            <Link className="abtn abtn-signal" href="/app/trade">
+              Trade any market <span className="arr" aria-hidden="true">→</span>
             </Link>
           </div>
         </div>
