@@ -3,13 +3,13 @@
 import { CAPS, type MomentView, type Quote, type Side } from "@desk/shared";
 import { DeskApiError } from "@desk/sdk";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { api, errorText } from "@/lib/api";
 import { moveBps, pct, price, toUsd, usd, usdBase, usdShort, weekday, shortDate, dateTime } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
-import { protectionFor, shortName } from "./moment-ui";
+import { protectionFor, shortName, Ticker } from "./moment-ui";
 
 const ATTEST = "desk.attest";
 type Step = "build" | "sign" | "send" | "record";
@@ -31,7 +31,7 @@ function failText(e: unknown): string {
   return "That didn't go through. Nothing was charged. Try again?";
 }
 
-export function TradeSheet({ m }: { m: MomentView }) {
+export function TradeSheet({ m, px }: { m: MomentView; px: number | null }) {
   const w = useWallet();
   const router = useRouter();
   const now = useNow(1000);
@@ -141,9 +141,7 @@ export function TradeSheet({ m }: { m: MomentView }) {
   if (phase !== "pick" && side) {
     const ml = quote ? toUsd(quote.maxLoss) : amount;
     return (
-      <aside className="sheet" aria-label="Confirm your trade">
-        <div className="sheet-in">
-          <h2>Check and sign</h2>
+      <Glass symbol={m.ticker} px={px} title="Check and sign" sub={`${m.ticker} · ${side === "UP" ? "Up" : "Down"} · max loss ${usd(ml)}`}>
           <p className="confirm-copy">
             You&apos;re taking {short} {side === "UP" ? "up" : "down"}. Your max loss is <span className="num ml">{usd(ml)}</span>. This trade closes itself after {resultsWord}.
           </p>
@@ -187,8 +185,7 @@ export function TradeSheet({ m }: { m: MomentView }) {
               <p className="fine2">Your wallet shows one transaction. It opens the position and buys the protection together, or does neither.</p>
             </>
           )}
-        </div>
-      </aside>
+      </Glass>
     );
   }
 
@@ -204,9 +201,7 @@ export function TradeSheet({ m }: { m: MomentView }) {
   else cta = { label: "", disabled: false, onClick: () => (setFail(null), setPhase("confirm")) };
 
   return (
-    <aside className="sheet" aria-label="Take a side">
-      <div className="sheet-in">
-        <h2>Take a side</h2>
+    <Glass symbol={m.ticker} px={px} title="Take a side" sub={`${short} · results ${weekday(m.eventTs)} ${shortDate(m.eventTs)}`}>
         <div className="sides" role="group" aria-label="Side">
           <button type="button" className="side side-up" aria-pressed={side === "UP"} onClick={() => setSide("UP")}>
             ↑ Up
@@ -265,7 +260,9 @@ export function TradeSheet({ m }: { m: MomentView }) {
               If you&apos;re right
               <span>Estimate at a {moveBps(m.expectedMoveBps).replace("±", "")} move your way</span>
             </span>
-            <span className="num v up">{quote ? `up to ${usdBase(quote.upsideEst)}` : side && valid && !qErr ? <span className="sk" style={{ width: 110, height: 22 }} /> : "n/a"}</span>
+            <span className={`num v${side ? " up" : " v-hint"}`}>
+              {quote ? `up to ${usdBase(quote.upsideEst)}` : !side ? "Pick a side" : valid && !qErr ? <span className="sk" style={{ width: 110, height: 22 }} /> : "n/a"}
+            </span>
           </div>
           <div className="qrow qrow-ml">
             <span className="k">Max loss</span>
@@ -321,8 +318,7 @@ export function TradeSheet({ m }: { m: MomentView }) {
           <span>Closes itself after the results. You never lose more than your max loss.</span>
           {quote?.tradable && expiresIn > 0 && <span className="num">{Math.ceil(expiresIn / 1000)}s</span>}
         </div>
-      </div>
-    </aside>
+    </Glass>
   );
 }
 
@@ -330,4 +326,86 @@ export function TradeSheet({ m }: { m: MomentView }) {
 function reasonOf(q: Quote, m?: MomentView) {
   if (m && q.reason?.startsWith("Trading opens")) return `Trading opens ${dateTime(m.windowOpenTs)}.`;
   return q.reason ?? "This moment isn't open for trading yet.";
+}
+
+/**
+ * Liquid glass. The stage holds the brand's iridescent wave photo, drifting slowly; the
+ * glass shows a blurred, magnified copy of the same image (the body), a sharper copy along
+ * its edges (the rim, where real glass bends light most), and a specular highlight that
+ * follows the pointer (resting upper left, where the landing's sun is). All layers are our
+ * own, so it looks the same in every browser instead of relying on backdrop-filter url().
+ */
+/**
+ * Dark glass card. Sticky in the right column, with a "docked" state once it pins: the page
+ * header has scrolled away, so the card takes over the company's identity (logo, ticker, live
+ * price), lifts off the page, and a hairline along its top edge tracks how far down the page you are.
+ * A card taller than the window pins by its bottom edge instead, so the button is never cut off.
+ */
+const NAV = 88;
+function Glass({ title, sub, symbol, px, children }: { title: string; sub: string; symbol: string; px: number | null; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
+  const [docked, setDocked] = useState(false);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const stick = Math.min(NAV, window.innerHeight - el.offsetHeight - 16);
+      el.style.setProperty("--stick", `${stick}px`);
+      const sticky = getComputedStyle(el).position === "sticky";
+      setDocked(sticky && window.scrollY > 40 && Math.abs(el.getBoundingClientRect().top - stick) < 1.5);
+    };
+    const queue = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    const ro = new ResizeObserver(queue);
+    ro.observe(el);
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
+    queue();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("scroll", queue);
+      window.removeEventListener("resize", queue);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  const move = (e: PointerEvent<HTMLElement>) => {
+    const el = ref.current;
+    if (!el || e.pointerType !== "mouse") return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+    el.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
+  };
+  const leave = () => {
+    ref.current?.style.removeProperty("--mx");
+    ref.current?.style.removeProperty("--my");
+  };
+  return (
+    <aside ref={stageRef} className="stage" data-docked={docked || undefined} aria-labelledby="sheet-title">
+      <header className="stage-head">
+        <div className="stage-id" aria-hidden={!docked}>
+          <div>
+            <Ticker symbol={symbol} />
+            <span className="stage-sym num">{symbol}</span>
+            {px !== null && (
+              <span className="stage-px num">
+                <i className="live-dot" aria-hidden="true" />
+                {price(px)}
+              </span>
+            )}
+          </div>
+        </div>
+        <h2 id="sheet-title">{title}</h2>
+        <p>{sub}</p>
+      </header>
+      <section ref={ref} className="glass" onPointerMove={move} onPointerLeave={leave}>
+        <div className="glass-in">{children}</div>
+      </section>
+    </aside>
+  );
 }

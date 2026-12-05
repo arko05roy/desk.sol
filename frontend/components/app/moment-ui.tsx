@@ -1,10 +1,34 @@
 import type { MomentView } from "@desk/shared";
 import { dateTime, span, when } from "@/lib/format";
 
+/** Real marks in /public/logos (brand colours, from simple-icons / logos / thesvg via Iconify). */
+const LOGOS = new Set("AAPL AMD AMZN ANT ARM AVGO BABA CBRS COIN CRM CRWD CRWV CSCO DELL GOOGL HOOD IBM INTC LLY META MSFT MSTR MU NBIS NET NFLX NVDA ORCL PANW PLTR QCOM SKHY SNDK SNOW SPCX TSLA TSM".split(" "));
+
+/**
+ * Each company's brand colour, taken from its logo. Black or near-black marks (Apple, SpaceX,
+ * Palantir) and tickers without a logo fall back to the app's sky.
+ */
+const BRAND: Record<string, string> = {
+  AMD: "#ed1c24", AMZN: "#ff9900", ANT: "#d97757", ARM: "#0091bd", AVGO: "#e31837", BABA: "#ff6a00",
+  CBRS: "#f15a29", COIN: "#0052ff", CRM: "#00a1e0", CRWD: "#fa0001", CRWV: "#2741e7", CSCO: "#1ba0d7",
+  DELL: "#007db8", GOOGL: "#4285f4", HOOD: "#ccff00", IBM: "#052fad", INTC: "#0071c5", LLY: "#d52b1e",
+  META: "#0082fb", MSFT: "#00a4ef", MSTR: "#d9232e", MU: "#0067b1", NBIS: "#daff33", NET: "#f6821f",
+  NFLX: "#e50914", NVDA: "#76b900", ORCL: "#f80000", PANW: "#f04e23", QCOM: "#3253dc", SKHY: "#f58025",
+  SNDK: "#ed1c24", SNOW: "#29b5e8", TSLA: "#cc0000", TSM: "#e60012",
+};
+export const brandColor = (symbol: string) => BRAND[symbol] ?? "#4f9ca6";
+
+/** Paper "app icon" tile: the company's real mark, or its ticker when no real mark exists. */
 export function Ticker({ symbol, large }: { symbol: string; large?: boolean }) {
+  const has = LOGOS.has(symbol);
   return (
-    <span className={`ticker${large ? " ticker-lg" : ""}`} aria-hidden="true">
-      {symbol.slice(0, 5)}
+    <span className={`ticker${large ? " ticker-lg" : ""}${has ? "" : " ticker-mono"}`} aria-hidden="true">
+      {has ? (
+        // eslint-disable-next-line @next/next/no-img-element -- tiny local SVGs, no optimisation to gain
+        <img src={`/logos/${symbol}.svg`} alt="" width={24} height={24} />
+      ) : (
+        symbol.slice(0, 4)
+      )}
     </span>
   );
 }

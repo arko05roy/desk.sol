@@ -2,12 +2,14 @@
 
 import type { MomentDetail } from "@desk/shared";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { useParams } from "next/navigation";
 import { explorerTx } from "@/lib/api";
 import { dateTime, moveBps, price, shortDate, timingText, when } from "@/lib/format";
-import { useLive, useMoment, useNow } from "@/lib/hooks";
-import { momentState, shortName, StatePill, Ticker } from "./moment-ui";
-import { parseReactions, Reactions } from "./Reactions";
+import { useLive, useMoment, useNow, useResource } from "@/lib/hooks";
+import { CompanyPanel, News, type CompanyData } from "./Company";
+import { EarningsChart, parseReactions } from "./EarningsChart";
+import { brandColor, momentState, shortName, StatePill, Ticker } from "./moment-ui";
 import { TradeSheet } from "./TradeSheet";
 
 export function MomentScreen() {
@@ -15,6 +17,12 @@ export function MomentScreen() {
   const { data: m, error, loading, reload } = useMoment(id ?? null);
   const now = useNow();
   const live = useLive(m?.ticker ?? null, m?.id ?? null);
+  const co = useResource<CompanyData>(m ? `co:${m.ticker}` : null, () =>
+    fetch(`/api/company/${m!.ticker}?name=${encodeURIComponent(shortName(m!.name))}`).then((r) => {
+      if (!r.ok) throw new Error("company");
+      return r.json() as Promise<CompanyData>;
+    }),
+  );
 
   if (loading) return <MomentSkeleton />;
   if (!m)
@@ -40,26 +48,30 @@ export function MomentScreen() {
   const fresh = last ? now - last.t < 60_000 : !!m.price?.fresh;
   const s = momentState(m, now);
   const rx = parseReactions(m.expectedMoveEvidence);
+  const minute = Math.floor(now / 60_000) * 60_000;
+  const tBps = m.protection[0]?.thresholdBps ?? m.expectedMoveBps;
+  const threshold = tBps !== null && tBps !== undefined ? `${(tBps / 100).toFixed(2)}%` : "the expected move";
 
   return (
-    <div className="awrap">
+    <div className="awrap brand-page" style={{ "--brand": brandColor(m.ticker) } as CSSProperties}>
       <Link href="/app" className="back">
         <span aria-hidden="true">←</span> This week
       </Link>
       <header className="mhead">
         <Ticker symbol={m.ticker} large />
-        <div>
+        <div className="mhead-main">
+          <p className="mhead-kick">
+            <span>{m.name}</span>
+            <span className="num">{m.ticker}</span>
+            <span>Earnings</span>
+          </p>
           <h1>
             {shortName(m.name)} reports {when(m.eventTs, now)} {timingText(m.timing)}.
           </h1>
-          <div className="mhead-meta">
-            <span>
-              {m.name} · <span className="num">{m.ticker}</span>
-            </span>
-            <span className="num">{dateTime(m.eventTs)}</span>
+          <p className="mhead-status">
             <StatePill s={s} />
-            {!m.dateConfirmed && <span className="pill pill-warn">Date not confirmed</span>}
-          </div>
+            {s.why && <span>{s.why}</span>}
+          </p>
         </div>
         <div className="mhead-price">
           <span className="label">{m.ticker} now</span>
@@ -73,7 +85,6 @@ export function MomentScreen() {
 
       <div className="mgrid">
         <div>
-          {s.why && s.tone !== "open" && <p className="note note-info" style={{ marginBottom: 20 }}>{s.why}</p>}
           <div className="facts">
             <div>
               <span className="label">Expected move</span>
@@ -97,19 +108,35 @@ export function MomentScreen() {
             </div>
           </div>
 
-          {rx.length > 0 && (
-            <section className="block" aria-labelledby="rx-title">
-              <div className="block-head">
-                <h2 id="rx-title">How {m.ticker} moved after its last {rx.length} reports</h2>
-              </div>
-              <Reactions data={rx} expectedBps={m.expectedMoveBps} ticker={m.ticker} />
-            </section>
-          )}
+          <EarningsChart
+            ticker={m.ticker}
+            bars={co.data?.history ?? null}
+            reactions={rx}
+            expectedBps={m.expectedMoveBps}
+            eventTs={m.eventTs}
+            nowPrice={px}
+            loading={co.loading}
+            now={minute}
+          />
 
+          <div className="mgrid-2">
+            <CompanyPanel name={shortName(m.name)} ticker={m.ticker} data={co.data} loading={co.loading} px={px} />
+            <News name={shortName(m.name)} data={co.data} loading={co.loading} now={minute} />
+          </div>
+
+          <div className="mgrid-2">
           <section className="block" aria-labelledby="rule-title">
             <h2 id="rule-title">The rule</h2>
-            <p className="rule-text">{m.ruleText}</p>
-            <p className="fine2">Published before trading opens and never changed after. We resolve protection by this rule and publish the evidence.</p>
+            <p className="rule-sum">
+              Protection on an Up trade pays out if {m.ticker} ends the window <span className="num">{threshold}</span> or more below where it started. On a Down
+              trade, <span className="num">{threshold}</span> or more above. Both prices are the Phoenix mark price, at{" "}
+              <span className="num">{dateTime(m.windowOpenTs)}</span> and <span className="num">{dateTime(m.windowCloseTs)}</span>.
+            </p>
+            <details className="details">
+              <summary>Exact published text</summary>
+              <p className="rule-text">{m.ruleText}</p>
+              <p className="fine2">Published before trading opens and never changed after. We resolve by this rule and publish the evidence.</p>
+            </details>
             {m.protection.some((p) => p.resolution) && (
               <ul className="srcs">
                 {m.protection.map((p) => (
@@ -133,9 +160,10 @@ export function MomentScreen() {
           </section>
 
           <Sources m={m} />
+          </div>
         </div>
 
-        <TradeSheet m={m} />
+        <TradeSheet m={m} px={px} />
       </div>
     </div>
   );
