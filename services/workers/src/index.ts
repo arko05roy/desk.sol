@@ -6,3 +6,5 @@ export { relayRound } from "./price-relay.js";
 export { driveOracle } from "./sim-oracle-driver.js";
 export { outcome, checkInvariant, type Ctx, type Evidence, type InvariantReport } from "./settlement.js";
 export { indexPricePosts, toRows as pricePostRows } from "./price-indexer.js";
+export { vaultKeeper, allVaults, type VaultCtx } from "./vault.js";
+export { spotSession, equitySessionOpen } from "./spot.js";

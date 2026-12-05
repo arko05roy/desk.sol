@@ -10,6 +10,9 @@ import type {
   CloseResponse,
   PerpBuildRequest,
   StockBuildRequest,
+  EarnBuildRequest,
+  EarnBuildResponse,
+  EarnList,
   StockBuildResponse,
   StockList,
   StockQuote,
@@ -129,6 +132,8 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
     stocks: (user?: string | null) => call<StockList>("GET", user ? `/stocks?user=${enc(user)}` : "/stocks"),
     stockQuote: (req: StockQuoteRequest) => call<StockQuote>("POST", "/stocks/quote", req),
     buildStock: (req: StockBuildRequest) => call<StockBuildResponse>("POST", "/stocks/build", req),
+    earn: (user?: string | null) => call<EarnList>("GET", user ? `/earn?user=${enc(user)}` : "/earn"),
+    buildEarn: (req: EarnBuildRequest) => call<EarnBuildResponse>("POST", "/earn/build", req),
 
     /** WS /live. `hour` adds Up/Down prices and the countdown for that hour. Returns a close function. */
     live(p: { symbols?: string[]; trade?: string; hour?: string }, onMessage: (m: LiveMessage | HourLiveMessage) => void): () => void {

@@ -5,11 +5,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, errorText, explorerTx } from "@/lib/api";
 import { failText } from "@/lib/fail";
-import { price, usd, usdBase } from "@/lib/format";
+import { fmtTokens, price, usd, usdBase } from "@/lib/format";
 import { useBalances, useStocks } from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
 import { Dialog } from "./Dialog";
+import { EarnView } from "./EarnView";
 import { assetName } from "./hour-ui";
 import { brandColor, Ticker } from "./moment-ui";
 import { ATTEST } from "./TradeSheet";
@@ -29,11 +30,6 @@ const CLASS_LABEL: Record<Cls, string> = {
 };
 const ZERO = BigInt(0);
 
-/** Base units (6 dp) as a token amount, trailing zeros trimmed. */
-export function fmtTokens(base: string | bigint | null | undefined): string {
-  const n = Number(base ?? 0) / 1e6;
-  return n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 2 : 6 });
-}
 /** "1.5" → 1_500_000n; null when not a number. */
 function toBase(s: string): bigint | null {
   if (!/^\d*\.?\d*$/.test(s) || s === "" || s === ".") return null;
@@ -53,6 +49,15 @@ export function StocksTab() {
     params.get("side") === "sell" ? "SELL" : "BUY",
   );
   const s = list.find((x) => x.symbol === symbol) ?? null;
+  const [view, setView] = useState<"trade" | "earn">(() =>
+    params.get("view") === "earn" ? "earn" : "trade",
+  );
+  function go(next: "trade" | "earn") {
+    setView(next);
+    router.replace(`/app/stocks?s=${symbol}${next === "earn" ? "&view=earn" : ""}`, {
+      scroll: false,
+    });
+  }
 
   function pick(next: string, nextSide?: StockSide) {
     setSymbol(next);
@@ -75,7 +80,31 @@ export function StocksTab() {
         </div>
       </div>
 
-      {stocks.error && !stocks.data ? (
+      <div className="sw-tabs ev-switch" role="tablist" aria-label="Trade or earn">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "trade"}
+          onClick={() => go("trade")}
+        >
+          Trade
+        </button>
+        <button type="button" role="tab" aria-selected={view === "earn"} onClick={() => go("earn")}>
+          Earn
+        </button>
+      </div>
+
+      {view === "earn" ? (
+        <EarnView
+          symbol={symbol}
+          stocks={list}
+          onPick={(x) => (
+            setSymbol(x),
+            router.replace(`/app/stocks?s=${x}&view=earn`, { scroll: false })
+          )}
+          onChanged={() => (stocks.reload(), bal.reload())}
+        />
+      ) : stocks.error && !stocks.data ? (
         <div className="empty" role="alert">
           <h2>Stocks didn&apos;t load.</h2>
           <p>{stocks.error}</p>

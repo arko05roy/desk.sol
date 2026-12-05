@@ -1,6 +1,6 @@
 "use client";
 
-import type { HourDetail, HourLiveMessage, HourView, LiveMessage, MomentDetail, MomentView, PerpMarketList, PerpTradeView, PositionView, StockList, TradeView } from "@desk/shared";
+import type { HourDetail, HourLiveMessage, HourView, LiveMessage, MomentDetail, MomentView, PerpMarketList, PerpTradeView, PositionView, StockList, EarnList, TradeView } from "@desk/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { balances } from "./rpc";
@@ -210,6 +210,7 @@ export function useHourLive(symbol: string | null, hourId: string | null): HourL
 }
 
 /** Trade tab (PRD V8.4): every perp market with its live price, and the wallet's perps. */
+export const useEarn = (user: string | null) => useResource<EarnList>(`earn:${user ?? "-"}`, () => api.earn(user), 15_000);
 export const useStocks = (user: string | null) => useResource<StockList>(`stocks:${user ?? "-"}`, () => api.stocks(user), 10_000);
 export const usePerpMarkets = () => useResource<PerpMarketList>("perp-markets", () => api.perpMarkets(), 5_000);
 export const usePerpTrades = (user: string | null) =>

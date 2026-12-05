@@ -79,6 +79,26 @@ export const SPOT_DEFAULTS = {
   reserveSeedUsd: 5,
 } as const;
 
+/** Holder vault (PRD-stocks §3.2). Env overrides: VAULT_SHORT_LEV, VAULT_BUFFER_BPS, VAULT_MAX_USD. */
+export const VAULT_DEFAULTS = {
+  programId: "HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy",
+  /** Hedge short leverage, bps of 1x. */
+  shortLevBps: 20_000,
+  /** USDC buffer the keeper keeps per vault, bps of deposited tokens' value (seeded by the desk). */
+  bufferBps: 6_000,
+  /** Per-symbol cap on deposited tokens' value, USD. */
+  maxTokensUsd: 5_000,
+  maxPriceAgeS: 30,
+  /** One funding post may move at most this share of the short's notional. */
+  maxFundingBps: 10,
+  /** I5: rebalance when the short drifts more than this from tokens × mark. */
+  rebalanceDriftBps: 200,
+  /** Post funding at most this often per vault. */
+  fundingEveryS: 3_600,
+  /** Withdraw / deposit slippage on NAV. */
+  slippageBps: 100,
+} as const;
+
 /** A price older than this pauses trading on the moment. */
 export const MAX_PRICE_AGE_S = 60;
 

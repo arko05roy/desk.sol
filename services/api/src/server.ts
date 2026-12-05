@@ -10,6 +10,7 @@ import { INVARIANT_KEY, publicRoutes } from "./routes/public.js";
 import { hoursRoutes } from "./routes/hours.js";
 import { perpsRoutes } from "./routes/perps.js";
 import { stocksRoutes } from "./routes/stocks.js";
+import { earnRoutes } from "./routes/earn.js";
 import { momentsRoutes } from "./routes/moments.js";
 import { quoteRoutes } from "./routes/quote.js";
 import { tradesRoutes } from "./routes/trades.js";
@@ -43,6 +44,7 @@ export async function buildServer(deps: Deps) {
     await hoursRoutes(a, deps);
     await perpsRoutes(a, deps);
     await stocksRoutes(a, deps);
+    await earnRoutes(a, deps);
   });
   return app;
 }

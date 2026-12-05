@@ -1600,6 +1600,90 @@
         }
       }
     },
+    "/earn": {
+      "get": {
+        "summary": "Holder vaults: deposits, hedge, funding, refund costs, net and APY so far per symbol, plus the wallet's position",
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarnList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/earn/build": {
+      "post": {
+        "summary": "Preview or build an Earn deposit (tokens) or withdrawal (% of your position)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EarnBuildRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sign `tx` (null for a preview) and send it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarnBuildResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such vault",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing to withdraw",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "451": {
+            "description": "Region blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vault": {
       "get": {
         "summary": "Public vault report: LP P&L and fees per symbol, session and weekend",
@@ -4606,6 +4690,309 @@
         },
         "required": [
           "quote",
+          "tx"
+        ],
+        "additionalProperties": false
+      },
+      "EarnPosition": {
+        "$id": "#/components/schemas/EarnPosition",
+        "type": "object",
+        "properties": {
+          "shares": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "cost": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "earned": {
+            "type": "string",
+            "pattern": "^-?\\d+$"
+          },
+          "tokenClaim": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          }
+        },
+        "required": [
+          "shares",
+          "value",
+          "cost",
+          "earned",
+          "tokenClaim"
+        ],
+        "additionalProperties": false
+      },
+      "EarnVault": {
+        "$id": "#/components/schemas/EarnVault",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "price": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tokens": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "tokensUsd": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "buffer": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "shortNotional": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "shortEntry": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "hedgeDriftBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "nav": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "totalShares": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "fundingTotal": {
+            "type": "string",
+            "pattern": "^-?\\d+$"
+          },
+          "feesTotal": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "refundFeesTotal": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "refundsPaidTotal": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "net": {
+            "type": "string",
+            "pattern": "^-?\\d+$"
+          },
+          "apySoFar": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fundingNowApr": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "you": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarnPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "symbol",
+          "ticker",
+          "price",
+          "tokens",
+          "tokensUsd",
+          "buffer",
+          "shortNotional",
+          "shortEntry",
+          "hedgeDriftBps",
+          "nav",
+          "totalShares",
+          "fundingTotal",
+          "feesTotal",
+          "refundFeesTotal",
+          "refundsPaidTotal",
+          "net",
+          "apySoFar",
+          "fundingNowApr",
+          "createdAt",
+          "you"
+        ],
+        "additionalProperties": false
+      },
+      "EarnList": {
+        "$id": "#/components/schemas/EarnList",
+        "type": "object",
+        "properties": {
+          "vaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarnVault"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "depositsUsd": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              "fundingTotal": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              "refundFeesTotal": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              "refundsPaidTotal": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              "net": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              }
+            },
+            "required": [
+              "depositsUsd",
+              "fundingTotal",
+              "refundFeesTotal",
+              "refundsPaidTotal",
+              "net"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "vaults",
+          "totals"
+        ],
+        "additionalProperties": false
+      },
+      "EarnBuildRequest": {
+        "$id": "#/components/schemas/EarnBuildRequest",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "DEPOSIT",
+              "WITHDRAW"
+            ]
+          },
+          "tokens": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "pct": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "user": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 44
+          },
+          "preview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "symbol",
+          "action",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "EarnBuildResponse": {
+        "$id": "#/components/schemas/EarnBuildResponse",
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "DEPOSIT",
+              "WITHDRAW"
+            ]
+          },
+          "tokens": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "usdc": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "shares": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "tokens",
+          "usdc",
+          "value",
+          "shares",
+          "tradable",
+          "reason",
           "tx"
         ],
         "additionalProperties": false

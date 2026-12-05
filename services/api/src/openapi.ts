@@ -284,6 +284,20 @@ export function buildOpenApi() {
           responses: { 200: ok("StockBuildResponse", "Sign `tx` and send it"), 409: err("Not tradable now"), 451: err("Region blocked") },
         },
       },
+      "/earn": {
+        get: {
+          summary: "Holder vaults: deposits, hedge, funding, refund costs, net and APY so far per symbol, plus the wallet's position",
+          parameters: [{ name: "user", in: "query", required: false, schema: { type: "string" } }],
+          responses: { 200: ok("EarnList") },
+        },
+      },
+      "/earn/build": {
+        post: {
+          summary: "Preview or build an Earn deposit (tokens) or withdrawal (% of your position)",
+          requestBody: { required: true, ...json("EarnBuildRequest") },
+          responses: { 200: ok("EarnBuildResponse", "Sign `tx` (null for a preview) and send it"), 404: err("No such vault"), 409: err("Nothing to withdraw"), 451: err("Region blocked") },
+        },
+      },
       "/vault": { get: { summary: "Public vault report: LP P&L and fees per symbol, session and weekend", responses: { 200: ok("VaultReport"), 503: err("No report yet") } } },
       "/resolutions": {
         get: {

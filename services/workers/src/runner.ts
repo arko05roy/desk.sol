@@ -20,6 +20,7 @@ import { indexPricePosts } from "./price-indexer.js";
 import { hourCreator } from "./hours/creator.js";
 import { perpLiquidator } from "./perps.js";
 import { spotSession } from "./spot.js";
+import { vaultKeeper } from "./vault.js";
 import { lpReclaimer, lpWithdrawer } from "./hours/lp.js";
 import { hourResolver } from "./hours/resolver.js";
 import { hourClaimer, hourInvariants, hourPositions, refundClaimer } from "./hours/settle.js";
@@ -102,6 +103,7 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
   if (hoursOn) await step("lp-withdrawer", () => lpWithdrawer(ctx));
   await step("market-creator", () => marketCreator(ctx));
   await step("spot-session", () => spotSession(ctx));
+  await step("vault-keeper", () => vaultKeeper(ctx));
   await step("snapshots", () => snapshots(ctx));
   let trades: Awaited<ReturnType<typeof allTrades>> | undefined;
   await step("trades", async () => (trades = await allTrades(ctx.routerProgram)));

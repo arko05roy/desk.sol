@@ -82,3 +82,12 @@ export function span(ms: number): string {
   if (h < 48) return `${h}h ${m % 60}m`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
+
+/** Token base units (6 dp) as an amount, trailing zeros trimmed. */
+export function fmtTokens(base: string | bigint | null | undefined): string {
+  const n = Number(base ?? 0) / 1e6;
+  return n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 2 : 6 });
+}
+
+/** A yearly rate (0.12 = 12%) as "12.0%/yr"; "n/a" when unknown. */
+export const apr = (r: number | null | undefined) => (r == null || !Number.isFinite(r) ? "n/a" : `${(r * 100).toFixed(Math.abs(r) < 0.1 ? 1 : 0)}%/yr`);

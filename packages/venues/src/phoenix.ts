@@ -26,6 +26,9 @@ export interface PhoenixStat {
   timestamp_ms: string;
   mark_price: number;
   oracle_price: number;
+  /** Funding per hour as a fraction of notional; + = longs pay shorts (read 2026-12-06). */
+  current_funding_rate?: number;
+  annualized_funding_rate?: number;
 }
 
 /** The sim market parameters desk.sol mirrors from one Phoenix market. */

@@ -127,3 +127,98 @@ export const StockBuildResponse = z
   })
   .meta({ id: "StockBuildResponse" });
 export type StockBuildResponse = z.infer<typeof StockBuildResponse>;
+
+// ─── Earn: the holder vault (PRD-stocks §2.2, §3.2) ──────────────────────────────────────
+
+const signedBaseUnits = z.string().regex(/^-?\d+$/);
+
+export const EarnPosition = z
+  .object({
+    shares: baseUnits,
+    /** What the shares are worth now, USDC base units. */
+    value: baseUnits,
+    /** Value at deposit of what's still in. */
+    cost: baseUnits,
+    /** value − cost. */
+    earned: signedBaseUnits,
+    /** Tokens of theirs the vault returns first. */
+    tokenClaim: baseUnits,
+  })
+  .meta({ id: "EarnPosition" });
+export type EarnPosition = z.infer<typeof EarnPosition>;
+
+export const EarnVault = z
+  .object({
+    symbol: Symbol,
+    ticker: z.string(),
+    price: z.number().nullable(),
+    /** Deposited tokens and their value. */
+    tokens: baseUnits,
+    tokensUsd: baseUnits,
+    buffer: baseUnits,
+    /** The hedge short (0 when none). */
+    shortNotional: baseUnits,
+    shortEntry: z.number().nullable(),
+    /** |short − tokens × mark| / (tokens × mark), bps. I5 holds while ≤ 200. */
+    hedgeDriftBps: z.number().int(),
+    nav: baseUnits,
+    totalShares: baseUnits,
+    /** Running totals since the vault opened. */
+    fundingTotal: signedBaseUnits,
+    feesTotal: baseUnits,
+    refundFeesTotal: baseUnits,
+    refundsPaidTotal: baseUnits,
+    /** funding + refund costs − refunds paid − hedge fees. */
+    net: signedBaseUnits,
+    /** net / deposits, annualised over the vault's age; null while too young or empty. */
+    apySoFar: z.number().nullable(),
+    /** Phoenix's funding on this market right now, annualised (what a short earns). */
+    fundingNowApr: z.number().nullable(),
+    createdAt: z.iso.datetime(),
+    you: EarnPosition.nullable(),
+  })
+  .meta({ id: "EarnVault" });
+export type EarnVault = z.infer<typeof EarnVault>;
+
+export const EarnList = z
+  .object({
+    vaults: z.array(EarnVault),
+    totals: z.object({ depositsUsd: baseUnits, fundingTotal: signedBaseUnits, refundFeesTotal: baseUnits, refundsPaidTotal: baseUnits, net: signedBaseUnits }),
+  })
+  .meta({ id: "EarnList" });
+export type EarnList = z.infer<typeof EarnList>;
+
+export const EarnAction = z.enum(["DEPOSIT", "WITHDRAW"]);
+export type EarnAction = z.infer<typeof EarnAction>;
+
+export const EarnBuildRequest = z
+  .object({
+    symbol: Symbol,
+    action: EarnAction,
+    /** DEPOSIT: tokens, base units. */
+    tokens: baseUnits.optional(),
+    /** WITHDRAW: share of your position, 1–100. */
+    pct: z.number().int().min(1).max(100).optional(),
+    user: Pubkey,
+    /** true = only price it (no tx). */
+    preview: z.boolean().optional(),
+  })
+  .refine((q) => (q.action === "DEPOSIT" ? q.tokens !== undefined : q.pct !== undefined), { message: "DEPOSIT needs tokens, WITHDRAW needs pct" })
+  .meta({ id: "EarnBuildRequest" });
+export type EarnBuildRequest = z.infer<typeof EarnBuildRequest>;
+
+export const EarnBuildResponse = z
+  .object({
+    action: EarnAction,
+    /** DEPOSIT: tokens in and their value; WITHDRAW: tokens + USDC out and the total value. */
+    tokens: baseUnits,
+    usdc: baseUnits,
+    value: baseUnits,
+    shares: baseUnits,
+    tradable: z.boolean(),
+    reason: z.string().nullable(),
+    /** Unsigned v0 transaction, base64; null for a preview or when not tradable. */
+    tx: z.string().nullable(),
+  })
+  .meta({ id: "EarnBuildResponse" });
+export type EarnBuildResponse = z.infer<typeof EarnBuildResponse>;
