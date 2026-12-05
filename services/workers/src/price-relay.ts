@@ -57,13 +57,29 @@ export async function relayRound(): Promise<{ posted: number; txs: string[] }> {
     entries.push({ i, market: m.address, priceE8: toPriceE8(s.mark_price), publishTs, sourceSlot: BigInt(observed.slot) });
   });
 
+  // Batches are independent: one that fails (e.g. its blockhash expired before landing) is
+  // retried once with a fresh blockhash and never sinks the others. A retry that double-lands
+  // is harmless: the program skips a post that isn't newer than what it has.
   const txs: string[] = [];
+  const failed: string[] = [];
+  let posted = 0;
   for (const batch of chunk(entries, MARKETS_PER_TX)) {
     const ix = await sim.postPrices(oracle.publicKey, batch);
-    txs.push(await sendTx(conn, [ix], [oracle], { cuLimit: 60_000, cuPriceMicroLamports: 1_000 }));
+    let sig: string | null = null;
+    for (let attempt = 0; attempt < 2 && !sig; attempt++) {
+      try {
+        sig = await sendTx(conn, [ix], [oracle], { cuLimit: 60_000, cuPriceMicroLamports: 1_000 });
+      } catch (e) {
+        if (attempt === 1) failed.push(`${batch.map((b) => markets[b.i]!.symbol).join(",")}: ${(e as Error).message.slice(0, 160)}`);
+      }
+    }
+    if (!sig) continue;
+    txs.push(sig);
+    posted += batch.length;
     for (const e of batch) markets[e.i]!.lastTs = e.publishTs;
   }
-  return { posted: entries.length, txs };
+  if (failed.length) throw new Error(`price-relay: ${failed.length} batch(es) failed twice (${posted} posted): ${failed.join(" | ")}`);
+  return { posted, txs };
 }
 
 async function main() {

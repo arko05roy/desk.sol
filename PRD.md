@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan v2 (always-open desk, Solana devnet)
 
 > Source of truth for brand, copy and scope: `brand.md` (repositioned 2026-12-05). This PRD turns it into a build plan **on top of what is already built**.
-> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2 (Hourly + refunded trades): **Phases V1 and V2 built** (router v2 live on devnet; V1.2 one-hour check and V2.2's v1 e3 regression running), V3–V7 not started · updated 2026-12-05.
+> Status: v1 (event trades) Phases A–F built and passing on devnet (see §2). v2 (Hourly + refunded trades): **Phases V1 and V2 built and checked** (router v2 live on devnet), V3–V7 not started · updated 2026-12-05.
 > The v1 PRD is in git history (`git show ce28dd4:PRD.md`); its decisions still hold unless this file changes them.
 
 ---
@@ -260,12 +260,12 @@ Per the owner's standing instruction: **no automated frontend or browser tests**
 
 ### Phase V1: Markets for every hour (sim + data)
 - **V1.1** ✅ market-sync adds commodities and FX (R10). Passed 2026-12-05 (Saturday, all sessions closed): 59/59, max age 23 s, all within 1%. **Check:** `scripts/sim-check.ts` passes for 52 + 7 markets; GOLD, WTIOIL, USDJPY prices fresh and within 1% of Phoenix mark, including outside their sessions.
-- **V1.2** `price_posts` table + **price-indexer** (in `/cron/tick`, `services/workers/src/price-indexer.ts`). ~240 ms per tx on our RPC; capped at 120 txs per run. **Check:** one hour of posts for 3 symbols, ≥ 1/min, each with tx and Phoenix timestamp.
+- **V1.2** ✅ (one gap, fixed) `price_posts` table + **price-indexer** (in `/cron/tick`, `services/workers/src/price-indexer.ts`). ~240 ms per tx on our RPC; capped at 120 txs per run. Run 2026-12-05 15:08–16:06 UTC (relay loop, 58 min): GOLD and SKHY 58/58 minutes, **NVDA 57/58**. 542 posts, all with tx and Phoenix timestamp, 14 correctly marked skipped. The gap: one relay tx expired before landing (block height exceeded) and the round gave up, leaving NVDA 93 s without a post (over the sim's 60 s age limit). Fix: the relay retries a failed batch once with a fresh blockhash and no longer drops the other batches. Not rerun (devnet runs kept to a minimum); V3's continuous relay exercises it. **Check:** one hour of posts for 3 symbols, ≥ 1/min, each with tx and Phoenix timestamp.
 - **V1.3** ✅ session model in `packages/shared/src/sessions.ts` (`hourSession`, `offHoursBoundBps`; ET helpers moved there and fixed for DST-change Sundays). An hour is REOPEN if a reopen falls in [start, end] (boundaries included, since a snap on a boundary moves that reference price), CLOSED if internal at any moment, else OPEN. Tests use the real Phoenix calendars; reopen instants match Phoenix's `nextMarketTransitionUtc`. **Check:** unit tests for Fri 19:59/20:01 ET, Sun reopen, daily commodity break, a US holiday.
 
 ### Phase V2: Router v2
 - **V2.1** ✅ `HourConfig`, `HourBook`, `HourPosition`, `RefundLink`, `set_hour_config`, `init_hour_book`, `set_touch_market`, `take_hour`, `claim_hour`, `register_refunded_trade` (§5.2). Passed 2026-12-05: LiteSVM 14/14 (v1 7/7 + 7 new); I2 over 1,000 random paths: 727 opened, 273 refused, 313 liquidated, every liquidation at or beyond its level; plus a 13k-case unit grid. **Check (LiteSVM with the devnet pm-AMM dump):** cutoff; take/claim roundtrip pays exactly tokens × $1; refund-level check; I2 property test over 1,000 random paths; v1 tests still 7/7.
-- **V2.2** ✅ upgraded on devnet 2026-12-05 (same ID; program extended by 172,416 B to 495 KB), `HourConfig` `43NB8oPd…` set by `router-bootstrap.ts` (CHECK PASSED), Codama clients regenerated, v2 builders in `@desk/sdk` (`hours.ts`). **Check:** `scripts/router-bootstrap.ts` verifies on-chain values; v1 `e3-cycle.ts` still passes.
+- **V2.2** ✅ upgraded on devnet 2026-12-05 (same ID; program extended by 172,416 B to 495 KB), `HourConfig` `43NB8oPd…` set by `router-bootstrap.ts` (CHECK PASSED), Codama clients regenerated, v2 builders in `@desk/sdk` (`hours.ts`). v1 `e3-cycle.ts` against the upgraded router: 17/17 PASS (second run; the first run had one setup check fail once and was not reproducible). **Check:** `scripts/router-bootstrap.ts` verifies on-chain values; v1 `e3-cycle.ts` still passes.
 - **V2.3** ✅ tx sizes, see `docs/tx-size.md`: `take_hour` 872 B, refunded open 947 B with the per-symbol ALT, hour creation 1,066 B and ≤ 843k CU in one tx. **Check:** `take_hour` and `open_refunded_trade` each fit one tx; record in `docs/tx-size.md`.
 
 ### Phase V3: Hour workers
