@@ -223,6 +223,8 @@ export const hours = pgTable(
   "hours",
   {
     id: text("id").primaryKey(),
+    /** HOURLY (Up/Down market) | REFUND (refund window only, no Up/Down market; PRD V8). */
+    kind: text("kind").notNull().default("HOURLY"),
     symbol: text("symbol").notNull(),
     assetClass: text("asset_class").notNull(),
     hourStart: ts("hour_start").notNull(),
@@ -313,4 +315,31 @@ export const hourPositions = pgTable(
     settledAt: ts("settled_at"),
   },
   (t) => [index("hour_positions_user").on(t.userPubkey, t.createdAt), index("hour_positions_hour").on(t.hourId)],
+);
+
+/** Plain perps the user opened from the Trade tab (PRD V8.3): the user owns the sim position. */
+export const perpTrades = pgTable(
+  "perp_trades",
+  {
+    id: text("id").primaryKey(),
+    userPubkey: text("user_pubkey").notNull(),
+    symbol: text("symbol").notNull(),
+    side: side("side").notNull(),
+    nonce: money("nonce").notNull(),
+    /** Sim position PDA [position, owner, nonce]. */
+    position: text("position").notNull(),
+    margin: money("margin").notNull(),
+    leverageBps: integer("leverage_bps").notNull(),
+    notional: money("notional").notNull(),
+    entryPriceE8: money("entry_price_e8"),
+    /** QUOTED → SIGNED → LIVE → CLOSED | LIQUIDATED | FAILED */
+    state: text("state").notNull(),
+    openTx: text("open_tx"),
+    closeTx: text("close_tx"),
+    payout: money("payout"),
+    pnl: money("pnl"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    closedAt: ts("closed_at"),
+  },
+  (t) => [index("perp_trades_user").on(t.userPubkey, t.createdAt), index("perp_trades_state").on(t.state), uniqueIndex("perp_trades_position").on(t.position)],
 );

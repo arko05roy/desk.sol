@@ -11,13 +11,14 @@ import { Redis } from "ioredis";
 import { address } from "@solana/kit";
 import { createDb, protectionMarkets } from "@desk/db";
 import { router } from "@desk/sdk";
-import { PMAMM_PROGRAM_ID, PROTECTION_DEFAULTS } from "@desk/shared";
+import { hourlyUpdownOn, PMAMM_PROGRAM_ID, PROTECTION_DEFAULTS } from "@desk/shared";
 import { PmAmmVenue } from "@desk/venues";
 import { runCalendarSync } from "./calendar-sync.js";
 import { connect, env, loadRole, log, simClient } from "./lib/chain.js";
 import { allTrades, roleSigner, rpc } from "./lib/kit.js";
 import { indexPricePosts } from "./price-indexer.js";
 import { hourCreator } from "./hours/creator.js";
+import { perpLiquidator } from "./perps.js";
 import { lpReclaimer, lpWithdrawer } from "./hours/lp.js";
 import { hourResolver } from "./hours/resolver.js";
 import { hourClaimer, hourInvariants, hourPositions, refundClaimer } from "./hours/settle.js";
@@ -95,7 +96,8 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
   };
   // v2: open this hour's markets first, so the creation tx's price post leads the hour.
   const hoursOn = process.env.HOURS_ENABLED !== "false";
-  if (hoursOn) await step("hour-creator", () => hourCreator(ctx));
+  // Hourly Up/Down is paused by default (PRD V8); refund windows are created by the API.
+  if (hoursOn && hourlyUpdownOn()) await step("hour-creator", () => hourCreator(ctx));
   if (hoursOn) await step("lp-withdrawer", () => lpWithdrawer(ctx));
   await step("market-creator", () => marketCreator(ctx));
   await step("snapshots", () => snapshots(ctx));
@@ -103,6 +105,7 @@ export async function tick(ctx: Ctx & { redis: Redis }, opts: TickOptions = {}):
   await step("trades", async () => (trades = await allTrades(ctx.routerProgram)));
   if (trades) {
     await step("liquidator", () => liquidator(ctx, trades!));
+    await step("perp-liquidator", () => perpLiquidator(ctx));
     await step("keeper", async () => keeper(ctx, (trades = await allTrades(ctx.routerProgram))));
     await step("resolver", () => resolver(ctx));
     // Fresh read: keeper/resolver just changed states.

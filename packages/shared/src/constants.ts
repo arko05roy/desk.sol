@@ -132,6 +132,17 @@ export const REFUND_DEFAULTS = {
   seedUsd: 50,
 } as const;
 
+/**
+ * Refund windows (PRD V8): a refunded trade from the Trade tab lives in a window that starts
+ * this many seconds after the current UTC hour (so it never shares an Hourly book's address
+ * or id) and lasts `lenS`. Created on demand by the first refunded trade on that symbol.
+ */
+export const REFUND_WINDOW = { offsetS: 60, lenS: Number(process.env.REFUND_WINDOW_S ?? 4 * 3_600) } as const;
+export const refundWindowStart = (nowS: number): number => Math.floor(nowS / 3_600) * 3_600 + REFUND_WINDOW.offsetS;
+
+/** Hourly Up/Down markets are paused by default (PRD V8); HOURLY_UPDOWN=true turns them back on. */
+export const hourlyUpdownOn = (env = process.env.HOURLY_UPDOWN): boolean => env === "true";
+
 /** The API stops quoting Hourly this long before end_ts, so a signed tx still lands before the router's cutoff. */
 export const HOURLY_QUOTE_CUTOFF_S = HOUR_DEFAULTS.hourlyCutoffS + 30;
 

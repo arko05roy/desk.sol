@@ -100,14 +100,15 @@ export async function hourResolver(ctx: ResolverCtx): Promise<string[]> {
         continue;
       }
       const ev = await hourEvidence(ctx.db, row);
-      const txs: Record<string, string | null> = { updown: await resolveMarket(ctx.pm, row.updownMarket!, ev.updown) };
+      // Refund windows (PRD V8) have no Up/Down market: only their touch markets resolve.
+      const txs: Record<string, string | null> = { updown: row.updownMarket ? await resolveMarket(ctx.pm, row.updownMarket, ev.updown) : null };
       if (ev.touchDownMarket && ev.touchDown) txs.touchDown = await resolveMarket(ctx.pm, ev.touchDownMarket, ev.touchDown.side);
       if (ev.touchUpMarket && ev.touchUp) txs.touchUp = await resolveMarket(ctx.pm, ev.touchUpMarket, ev.touchUp.side);
       await ctx.db
         .update(hours)
         .set({
           state: "RESOLVED",
-          resolutionUpdown: upper(ev.updown),
+          resolutionUpdown: row.updownMarket ? upper(ev.updown) : null,
           resolutionTouchDown: ev.touchDown ? upper(ev.touchDown.side) : null,
           resolutionTouchUp: ev.touchUp ? upper(ev.touchUp.side) : null,
           touchDownMarket: ev.touchDownMarket,
@@ -116,7 +117,7 @@ export async function hourResolver(ctx: ResolverCtx): Promise<string[]> {
           updatedAt: new Date(),
         })
         .where(eq(hours.id, row.id));
-      log("hour-resolver", "resolved", { id: row.id, updown: ev.updown === "yes" ? "UP" : "DOWN", open: ev.open.priceE8, close: ev.close.priceE8, closePick: ev.close.pick, touchDown: ev.touchDown?.side, touchUp: ev.touchUp?.side });
+      log("hour-resolver", "resolved", { id: row.id, kind: row.kind, updown: row.updownMarket ? (ev.updown === "yes" ? "UP" : "DOWN") : null, open: ev.open.priceE8, close: ev.close.priceE8, closePick: ev.close.pick, touchDown: ev.touchDown?.side, touchUp: ev.touchUp?.side });
       done.push(row.id);
     } catch (e) {
       log("hour-resolver", "failed", { id: row.id, error: (e as Error).message.slice(0, 400) });

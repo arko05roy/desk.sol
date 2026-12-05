@@ -61,9 +61,9 @@ export async function hourClaimer(ctx: SettleCtx, positions?: Awaited<ReturnType
   let claimed = 0;
   for (const p of open) {
     const h = byBook.get(p.data.hourBook);
-    if (!h || !SETTLED_STATES.includes(h.state)) continue;
+    if (!h || !SETTLED_STATES.includes(h.state) || !h.updownMarket) continue;
     try {
-      const updown = await pmMarketAccounts({ mint: ctx.mint, market: address(h.updownMarket!), marketCreator: ctx.creator.address });
+      const updown = await pmMarketAccounts({ mint: ctx.mint, market: address(h.updownMarket), marketCreator: ctx.creator.address });
       const ix = await buildClaimHour({
         programs: { router: ctx.routerProgram, sim: address(ctx.sim.program.programId.toBase58()) },
         mint: ctx.mint,
@@ -261,7 +261,7 @@ export async function hourInvariants(ctx: SettleCtx, positions?: Awaited<ReturnT
     try {
       const r = await hourEvidence(ctx.db, h);
       replayed++;
-      const want = { updown: r.updown, down: r.touchDown?.side, up: r.touchUp?.side };
+      const want = { updown: h.updownMarket ? r.updown : undefined, down: r.touchDown?.side, up: r.touchUp?.side };
       const got = { updown: h.resolutionUpdown?.toLowerCase(), down: h.resolutionTouchDown?.toLowerCase(), up: h.resolutionTouchUp?.toLowerCase() };
       if (want.updown === got.updown && want.down === got.down && want.up === got.up) i3++;
       else breaches.push({ invariant: "I3", id: h.id, detail: `replay ${JSON.stringify(want)} != stored ${JSON.stringify(got)}` });
