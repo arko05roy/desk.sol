@@ -1,7 +1,7 @@
 # desk.sol: Product Requirements & Build Plan (Solana devnet v0)
 
 > Source of truth for brand, copy and scope: `brand.md`. This PRD turns it into a build plan.
-> Status: Phases A–E done in the repo (C2 vault funding open; E4 waits on hosting accounts) · Phase F gate partly met, 3 decisions open (§7 Phase F) · updated 2026-12-05 · Target: full event-trade loop live on **Solana devnet**, served serverless on Vercel Hobby.
+> Status: Phases A–E done in the repo (C2 vault funding open; E4 waits on hosting accounts) · Phase F built, awaiting the owner's manual check (§7 Phase F) · updated 2026-12-05 · Target: full event-trade loop live on **Solana devnet**, served serverless on Vercel Hobby.
 
 ---
 
@@ -414,14 +414,22 @@ Each step ends with a **check** that must pass before the next step starts. Back
   - `docs/openapi.json` (OpenAPI 3.1, via zod's `z.toJSONSchema`) is generated with `pnpm --filter @desk/api openapi`, served live at `GET /openapi.json`, and CI fails if the committed copy is stale (`openapi:check`).
   - Typed client: `deskApi(baseUrl)` in `@desk/sdk` (moments, quote, buildTrade, submitted, trades, status, resolutions, `live` WS) throws `DeskApiError{status, message}` with the server's user-facing text. This is the Phase F pre-work the gate allows.
 
-### Phase F: Frontend (days 17–23). 🟡 Gate partly met, waiting on 3 decisions
-**Gate status (2026-12-05):**
-- **Delivered:** `brand-assets/brand-board.png` (palette `#6B8F3D` grass, `#4F9CA6` sky, `#E7E9D6` paper, `#0B0B0B` night; Satoshi; the door mark; photography) and three images. A landing page is built in `frontend/` (`3900d49`: Next 16, Tailwind 4, Satoshi, door mark as inline SVG, privacy and terms pages).
-- **Missing:** wordmark and mark as SVG files, a favicon set (still the Next default), an OG and result-card template, and mockups for the app screens.
-- **Open decisions:**
-  1. The board and brand.md §9 disagree: the board has no Signal lime `#C6F432` and uses Satoshi, not Inter Tight / Inter. The landing page follows the board. Proposed: follow the board, give the max-loss number and primary button a grass accent, and update brand.md.
-  2. Move `frontend/` (standalone npm app) into the pnpm workspace so it can import `@desk/sdk`, keeping the folder name.
-  3. Design the app screens from the board and brand.md §8 copy without mockups.
+### Phase F: Frontend (days 17–23). 🟡 Built 2026-12-05, waiting on manual check
+**Decisions taken (2026-12-05):**
+  1. Follow the brand board, not brand.md §9: no Signal lime, Satoshi + JetBrains Mono. Grass `#6B8F3D` (lifted to `#8FB85A` for text on night) is reserved for the max-loss number and the primary button. Sky marks time and the live dot. brand.md §9 still needs the matching update.
+  2. `frontend/` is a pnpm workspace member (folder name kept) and imports `@desk/sdk` / `@desk/shared`.
+  3. App screens are designed from the board, the approved landing page and brand.md §8 copy, without mockups.
+- **Still missing from the gate:** wordmark and mark as SVG files, a favicon set, final OG art.
+
+**Built (`frontend/app/app`, `frontend/components/app`, `frontend/lib`), untested per the owner's standing instruction:**
+- **F1/F2.** App shell under `/app`: flush ruled top bar (This week · Your trades · "Test network" chip · Add funds · wallet). Wallet-standard directly (`@wallet-standard/app`), no adapter: any Solana wallet that registers shows up; quiet reconnect to the last one. "Add funds" calls `POST /api/funds` (server-side: mUSDC faucet + a 0.2 SOL airdrop when the wallet can't pay fees).
+- **F3.** `/app`: the next moment in a band where the door photo resolves out of the landing's dot-matrix shader (`ShaderImage minTop` keeps the baked-in wordmark out of frame), countdown, expected move, live price. Below, every upcoming moment grouped by week and day, with status in plain words and a "Rule" disclosure.
+- **F4.** `/app/m/[id]`: facts, the last 8 reports' reactions as a chart (real `expectedMoveEvidence`), the rule, where the date comes from, and the trade sheet: Up/Down, presets + custom (5–250), live quote refreshed on expiry, "If you're right: up to $X", "Take the trade · Max loss $50", confirm copy from §8, self-attestation (US/UK/CA), then build → wallet signs (oracle signature preserved) → send → `/submitted` → live screen.
+- **F5.** `/app/t/[id]`: timeline (opened, results, closes itself, settled), live price, estimated P&L, max loss, a price line with entry and the max-loss level. WS `/live` with a 2 s polling fallback. `TradeView.entryPrice` was added to the API for this (read from the sim position on chain; regenerated `docs/openapi.json`).
+- **F6.** Result card over the same dot-matrix photo, §8 win/loss copy, the window move from the resolver evidence, "Share result", "Save image" (`GET /api/card/[id]`, 1200×630 via `next/og`), and the next moment.
+- **F7.** `/app/trades`: open / settled / net, a table of trades, empty and disconnected states. Failed trades show "That didn't go through. Nothing was charged."
+- **F8.** Copy grep clean: no "bet", "option", "margin", "liquidation", "insurance", no emojis or em dashes in UI.
+- **F9.** `next build` passes. Hosting per `docs/deploy-vercel.md` (web project step updated). The landing's CTA now opens the app.
 
 **Original gate:** the work doesn't start until `/brand-assets/` contains:
 - the wordmark (SVG, with the dot in Signal), the symbol mark and the favicon set;

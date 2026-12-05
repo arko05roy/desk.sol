@@ -33,7 +33,7 @@ What it costs: settlement and resolution land up to ~1 min after window close (t
 7. **Scheduler**:
    - cron-job.org: a job every minute, `POST https://<desk-api>/cron/tick`, header `Authorization: Bearer <CRON_SECRET>`, timeout 30 s is fine (the run continues server-side).
    - GitHub: repo secrets `DESK_API_URL`, `CRON_SECRET`; repo variable `CRON_PING_ENABLED=1`. Run the workflow by hand once with `markets`, then `calendar`.
-8. **Web project**: `cd frontend && vercel link` → `desk-web`, env `NEXT_PUBLIC_API_URL=https://<desk-api>`.
+8. **Web project**: `cd frontend && vercel link` → `desk-web` (root directory `frontend`; it's a pnpm workspace member, so keep "include files outside the root directory" on). Env: `NEXT_PUBLIC_API_URL=https://<desk-api>`, optional `NEXT_PUBLIC_RPC_URL` (defaults to public devnet) and `RPC_URL` for the server-side "Add funds" route. Add the web domain to the API's `CORS_ORIGINS`.
 9. Check: `GET /status` shows every component operational after a few pings.
 
 ## Limits to know (Hobby)

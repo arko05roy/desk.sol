@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { ShaderImage, type ShaderHandle } from "./ShaderImage";
 import { gsap, ScrollTrigger, reducedMotion } from "./motion";
@@ -77,7 +78,7 @@ export function Hero() {
             and USDC paid straight to your wallet. One tap.
           </p>
           <div className="hero-ctas">
-            <a href="#remind" className="btn btn-paper">Get early access</a>
+            <Link href="/app" className="btn btn-paper">Open the app</Link>
             <a href="#how" className="btn btn-ghost">How it works</a>
           </div>
         </div>

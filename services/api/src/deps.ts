@@ -8,7 +8,7 @@ import { Redis } from "ioredis";
 import { address, createKeyPairFromBytes, createSolanaRpc, getAddressFromPublicKey, type Address } from "@solana/kit";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { createDb, type Db } from "@desk/db";
-import { router } from "@desk/sdk";
+import { router, sim as simClient } from "@desk/sdk";
 import { MUSDC_MINT_DEVNET, PMAMM_PROGRAM_ID } from "@desk/shared";
 import { PhoenixClient, PmAmmVenue, SimClient } from "@desk/venues";
 type MarketAccount = Awaited<ReturnType<PmAmmVenue["fetchMarket"]>>;
@@ -40,6 +40,8 @@ export interface Chain {
   pmMarket(market: string): Promise<MarketAccount | null>;
   eventTrade(pda: string): Promise<router.EventTrade | null>;
   usdcBalance(owner: string): Promise<bigint>;
+  /** Entry price of an open sim position; null when closed or missing. */
+  entryPrice(position: string): Promise<number | null>;
 }
 
 export interface Deps {
@@ -97,6 +99,11 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
     eventTrade: cached(2_000, async (pda) => {
       const a = await router.fetchMaybeEventTrade(rpc, address(pda));
       return a.exists ? a.data : null;
+    }),
+    // Entry never changes while a position is open, so the cache can be long.
+    entryPrice: cached(60_000, async (pos) => {
+      const a = await simClient.fetchMaybeSimPosition(rpc, address(pos)).catch(() => null);
+      return a?.exists ? Number(a.data.entryPriceE8) / 1e8 : null;
     }),
     usdcBalance: async (owner) => {
       const r = await conn.getParsedTokenAccountsByOwner(new PublicKey(owner), { mint: new PublicKey(mint) });

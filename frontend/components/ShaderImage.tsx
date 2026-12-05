@@ -115,6 +115,8 @@ type Props = {
   patch?: [number, number, number, number];
   patchOffset?: [number, number];
   zoom?: number;
+  /** Image-UV y the visible area must not reach above (zooms in from the bottom to keep it out). */
+  minTop?: number;
 };
 
 function loadTexture(gl: WebGLRenderingContext, unit: number, src: string, onReady: (aspect: number) => void) {
@@ -134,7 +136,7 @@ function loadTexture(gl: WebGLRenderingContext, unit: number, src: string, onRea
 }
 
 export const ShaderImage = forwardRef<ShaderHandle, Props>(function ShaderImage(
-  { src, portal, mode, focus = [0.5, 0.5], initial = 0, initialDots, className, patch = [0, 0, 0, 0], patchOffset = [0, 0], zoom = 1 },
+  { src, portal, mode, focus = [0.5, 0.5], initial = 0, initialDots, className, patch = [0, 0, 0, 0], patchOffset = [0, 0], zoom = 1, minTop },
   ref
 ) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -202,7 +204,16 @@ export const ShaderImage = forwardRef<ShaderHandle, Props>(function ShaderImage(
         draw.current();
       }
     };
-    const t1 = loadTexture(gl, 0, src, (a) => { gl.uniform1f(u("uAsp"), a); done(); });
+    let asp = 1;
+    // Zoom toward the bottom edge until nothing above `minTop` is in frame (cover crop at this size).
+    const fitZoom = () => {
+      if (minTop === undefined) return;
+      const ca = el.width / Math.max(1, el.height);
+      const sy = ca > asp ? asp / ca : 1;
+      const top = Math.min(Math.max(focus[1], sy / 2), 1 - sy / 2) - sy / 2;
+      gl.uniform1f(u("uZoom"), Math.max(zoom, (1 - top) / (1 - minTop)));
+    };
+    const t1 = loadTexture(gl, 0, src, (a) => { asp = a; gl.uniform1f(u("uAsp"), a); fitZoom(); done(); });
     const t2 = portal ? loadTexture(gl, 1, portal, (a) => { gl.uniform1f(u("uAsp2"), a); done(); }) : null;
 
     draw.current = () => {
@@ -219,6 +230,7 @@ export const ShaderImage = forwardRef<ShaderHandle, Props>(function ShaderImage(
       gl.viewport(0, 0, el.width, el.height);
       gl.uniform2f(uRes, el.width, el.height);
       gl.uniform1f(uCell, Math.round((el.clientWidth < 700 ? 7 : 10) * dpr));
+      fitZoom();
       draw.current();
     };
     const ro = new ResizeObserver(resize);

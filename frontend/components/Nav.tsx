@@ -61,9 +61,9 @@ export function Nav() {
             </li>
           ))}
         </ul>
-        <a href="#remind" className="nav-cta">
-          Get early access <span aria-hidden="true">→</span>
-        </a>
+        <Link href="/app" className="nav-cta">
+          Open the app <span aria-hidden="true">→</span>
+        </Link>
         <button className="nav-burger" aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen((o) => !o)}>
           {open ? "Close" : "Menu"}
         </button>
@@ -73,7 +73,7 @@ export function Nav() {
           {LINKS.map((l) => (
             <a key={l.id} href={`#${l.id}`}>{l.label}</a>
           ))}
-          <a href="#remind" className="btn btn-paper">Get early access</a>
+          <Link href="/app" className="btn btn-paper">Open the app</Link>
         </div>
       )}
     </header>

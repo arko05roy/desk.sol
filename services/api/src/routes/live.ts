@@ -6,7 +6,7 @@ import { eq } from "@desk/db";
 import type { FastifyInstance } from "fastify";
 import { eventTrades } from "@desk/db";
 import type { Deps } from "../deps.js";
-import { reconcile, tradeView } from "./trades.js";
+import { reconcile, tradeDetail } from "./trades.js";
 
 const TICK_MS = 2_000;
 
@@ -25,7 +25,7 @@ export async function liveRoutes(app: FastifyInstance, deps: Deps) {
       if (q.trade) {
         const [t] = await deps.db.select().from(eventTrades).where(eq(eventTrades.id, q.trade));
         if (t) {
-          const view = JSON.stringify({ type: "trade", trade: tradeView(await reconcile(deps, t).catch(() => t)) });
+          const view = JSON.stringify({ type: "trade", trade: await tradeDetail(deps, await reconcile(deps, t).catch(() => t)) });
           if (view !== lastTrade) socket.send((lastTrade = view));
         }
       }

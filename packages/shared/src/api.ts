@@ -114,6 +114,8 @@ export const TradeView = z
     claimTx: z.string().nullable(),
     /** Negative is a loss. Set once SETTLED. */
     realizedPnl: signedBaseUnits.nullable(),
+    /** Perp entry price, read from the open position on chain. Null once it's closed (and in lists). */
+    entryPrice: z.number().nullable(),
     createdAt: isoTs,
     settledAt: isoTs.nullable(),
   })

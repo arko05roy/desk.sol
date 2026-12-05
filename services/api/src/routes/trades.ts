@@ -66,9 +66,17 @@ export function tradeView(t: TradeRow): TradeView {
     closeTx: t.closeTx,
     claimTx: t.claimTx,
     realizedPnl: t.realizedPnl?.toString() ?? null,
+    entryPrice: null,
     createdAt: t.createdAt.toISOString(),
     settledAt: t.settledAt?.toISOString() ?? null,
   };
+}
+
+/** A single trade's view with its live entry price (lists skip the extra read). */
+export async function tradeDetail(deps: Deps, t: TradeRow): Promise<TradeView> {
+  const view = tradeView(t);
+  if (!t.perpPositionRef || t.state === "SETTLED" || t.state === "FAILED_REFUNDED" || t.state === "QUOTED") return view;
+  return { ...view, entryPrice: await deps.chain.entryPrice(t.perpPositionRef).catch(() => null) };
 }
 
 /** Pull chain truth into the row: fills, settlement, P&L. Returns the updated row. */
@@ -221,7 +229,7 @@ export async function tradesRoutes(app: FastifyInstance, deps: Deps) {
       return tradeView(row!);
     }
     const [row] = await deps.db.select().from(eventTrades).where(eq(eventTrades.id, t.id));
-    return tradeView(await reconcile(deps, row!));
+    return tradeDetail(deps, await reconcile(deps, row!));
   });
 
   app.get("/trades", async (req, reply) => {
@@ -235,6 +243,6 @@ export async function tradesRoutes(app: FastifyInstance, deps: Deps) {
   app.get<{ Params: { id: string } }>("/trades/:id", async (req, reply) => {
     const [t] = await deps.db.select().from(eventTrades).where(and(eq(eventTrades.id, req.params.id)));
     if (!t) return reply.code(404).send({ error: "no such trade" });
-    return tradeView(await reconcile(deps, t).catch(() => t));
+    return tradeDetail(deps, await reconcile(deps, t).catch(() => t));
   });
 }

@@ -1088,6 +1088,12 @@
               }
             ]
           },
+          "entryPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -1125,6 +1131,7 @@
           "closeTx",
           "claimTx",
           "realizedPnl",
+          "entryPrice",
           "createdAt",
           "settledAt"
         ],
