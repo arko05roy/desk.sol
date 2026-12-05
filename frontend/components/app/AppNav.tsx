@@ -237,14 +237,12 @@ export function ConnectDialog() {
         </>
       )}
       {err && <p className="note note-bad">{err}</p>}
-      <p className="fine2">
-        Switch the wallet to Solana devnet. desk.sol never holds your funds and never signs for you.
-      </p>
+      <p className="fine2">Switch the wallet to Solana devnet. desk.sol never signs for you.</p>
     </Dialog>
   );
 }
 
-type FundResult = { usdc: "sent" | "wait" | "failed"; sol: "sent" | "skipped" | "failed" };
+type FundResult = { usdc: "sent" | "wait" | "failed" };
 
 function AddFunds({ open, onClose }: { open: boolean; onClose: () => void }) {
   const w = useWallet();
@@ -276,8 +274,12 @@ function AddFunds({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="Add funds">
       <p>
-        On the test network, funds are free: 1,000 test USDC once an hour, and a little SOL for
-        network fees when you run low.
+        On the test network, test USDC is free: 1,000 once an hour. Network fees are paid in devnet
+        SOL, which you get yourself at{" "}
+        <a className="textlink" href="https://faucet.solana.com" target="_blank" rel="noreferrer">
+          faucet.solana.com
+        </a>
+        .
       </p>
       <div className="balrow">
         <div>
@@ -316,24 +318,16 @@ function AddFunds({ open, onClose }: { open: boolean; onClose: () => void }) {
               The test USDC faucet didn&apos;t answer. Try again in a minute.
             </p>
           )}
-          {res.sol === "sent" && (
-            <p className="note note-ok">0.2 SOL for network fees is on its way.</p>
-          )}
-          {res.sol === "failed" && (
-            <p className="note note-warn">
-              The SOL faucet is busy. Get devnet SOL at{" "}
-              <a
-                className="textlink"
-                href="https://faucet.solana.com"
-                target="_blank"
-                rel="noreferrer"
-              >
-                faucet.solana.com
-              </a>
-              .
-            </p>
-          )}
         </div>
+      )}
+      {bal.data && bal.data.sol < 0.01 && (
+        <p className="note note-warn">
+          You need a little devnet SOL for network fees. Get it at{" "}
+          <a className="textlink" href="https://faucet.solana.com" target="_blank" rel="noreferrer">
+            faucet.solana.com
+          </a>
+          .
+        </p>
       )}
       {err && (
         <p className="note note-bad" aria-live="polite">
