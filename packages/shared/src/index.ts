@@ -5,3 +5,4 @@ export * from "./api.js";
 export * from "./sessions.js";
 export * from "./hours-api.js";
 export * from "./hours.js";
+export * from "./perps-api.js";

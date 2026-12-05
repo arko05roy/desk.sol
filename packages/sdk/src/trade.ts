@@ -226,3 +226,8 @@ export async function buildOpenEventTrade(p: OpenTradeParams): Promise<{ trade: 
     instructions: [getSetComputeUnitLimitInstruction({ units: OPEN_CU_LIMIT }), open],
   };
 }
+
+/** The owner's associated token account for a mint (SPL Token). */
+export async function associatedTokenAddress(owner: Address, mint: Address): Promise<Address> {
+  return (await findAssociatedTokenPda({ owner, mint, tokenProgram: TOKEN_PROGRAM_ADDRESS }))[0];
+}

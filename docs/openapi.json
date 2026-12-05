@@ -1042,6 +1042,433 @@
         }
       }
     },
+    "/positions/{id}/close": {
+      "post": {
+        "summary": "Close a refunded trade early: unsigned transaction for the user to sign",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/refunded/window": {
+      "post": {
+        "summary": "The symbol's current refund window (created on first use). Use its hourId with /refunded/*.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundWindowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundWindow"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such symbol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Prices paused or window closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Paused or busy; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/markets": {
+      "get": {
+        "summary": "Every perp market on the sim with its live price and limits",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerpMarketList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/quote": {
+      "post": {
+        "summary": "Numbers for a plain perp position, exactly as the sim computes them",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerpQuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`tradable=false` with a reason when it can't open now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerpQuote"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such symbol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Amount or leverage out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/build": {
+      "post": {
+        "summary": "Unsigned open transaction for a plain perp (the user owns the position)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerpBuildRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sign `tx`, send it, then POST /perps/{id}/submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerpBuildResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not tradable right now (reason in `error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Out of range, or not enough USDC",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "451": {
+            "description": "Not available in the user's country",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/{id}/submitted": {
+      "post": {
+        "summary": "Report the signature of the sent open transaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trade id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmittedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerpTradeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/{id}/close": {
+      "post": {
+        "summary": "Unsigned close transaction for an open perp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trade id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/{id}/closed": {
+      "post": {
+        "summary": "Report the signature of the sent close transaction; records the payout",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Trade id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmittedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerpTradeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perps/positions": {
+      "get": {
+        "summary": "A wallet's perp trades, newest first (live P&L at the mark)",
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerpTradeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "user is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vault": {
       "get": {
         "summary": "Public vault report: LP P&L and fees per symbol, session and weekend",
@@ -3298,6 +3725,491 @@
           "upPrice",
           "downPrice",
           "secondsLeft"
+        ],
+        "additionalProperties": false
+      },
+      "PerpMarket": {
+        "$id": "#/components/schemas/PerpMarket",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "assetClass": {
+            "type": "string",
+            "enum": [
+              "equities",
+              "commodities",
+              "fx"
+            ]
+          },
+          "price": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "maxLeverage": {
+            "type": "number"
+          },
+          "mmBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "takerFeeBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "maxProfitBps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "symbol",
+          "assetClass",
+          "price",
+          "fresh",
+          "maxLeverage",
+          "mmBps",
+          "takerFeeBps",
+          "maxProfitBps",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "PerpMarketList": {
+        "$id": "#/components/schemas/PerpMarketList",
+        "type": "object",
+        "properties": {
+          "markets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerpMarket"
+            }
+          },
+          "vaultFree": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          }
+        },
+        "required": [
+          "markets",
+          "vaultFree"
+        ],
+        "additionalProperties": false
+      },
+      "PerpQuoteRequest": {
+        "$id": "#/components/schemas/PerpQuoteRequest",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "marginUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "leverage": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "marginUsd",
+          "leverage"
+        ],
+        "additionalProperties": false
+      },
+      "PerpQuote": {
+        "$id": "#/components/schemas/PerpQuote",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "margin": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "leverage": {
+            "type": "number"
+          },
+          "notional": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "openFee": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "debit": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "markPrice": {
+            "type": "number"
+          },
+          "liqPrice": {
+            "type": "number"
+          },
+          "maxProfit": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "tradable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "margin",
+          "leverage",
+          "notional",
+          "openFee",
+          "debit",
+          "markPrice",
+          "liqPrice",
+          "maxProfit",
+          "tradable",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "PerpBuildRequest": {
+        "$id": "#/components/schemas/PerpBuildRequest",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "marginUsd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "leverage": {
+            "type": "number",
+            "minimum": 1
+          },
+          "user": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 44
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "marginUsd",
+          "leverage",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "PerpBuildResponse": {
+        "$id": "#/components/schemas/PerpBuildResponse",
+        "type": "object",
+        "properties": {
+          "tradeId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "tx": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tradeId",
+          "tx"
+        ],
+        "additionalProperties": false
+      },
+      "CloseRequest": {
+        "$id": "#/components/schemas/CloseRequest",
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 44
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "CloseResponse": {
+        "$id": "#/components/schemas/CloseResponse",
+        "type": "object",
+        "properties": {
+          "tx": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tx"
+        ],
+        "additionalProperties": false
+      },
+      "PerpTradeView": {
+        "$id": "#/components/schemas/PerpTradeView",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "user": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN"
+            ]
+          },
+          "margin": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "leverage": {
+            "type": "number"
+          },
+          "notional": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "position": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "QUOTED",
+              "SIGNED",
+              "LIVE",
+              "CLOSED",
+              "LIQUIDATED",
+              "FAILED"
+            ]
+          },
+          "entryPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "markPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "liqPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pnl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payout": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closeTx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "closedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "user",
+          "symbol",
+          "side",
+          "margin",
+          "leverage",
+          "notional",
+          "position",
+          "state",
+          "entryPrice",
+          "markPrice",
+          "liqPrice",
+          "pnl",
+          "payout",
+          "openTx",
+          "closeTx",
+          "createdAt",
+          "closedAt"
+        ],
+        "additionalProperties": false
+      },
+      "PerpTradeList": {
+        "$id": "#/components/schemas/PerpTradeList",
+        "type": "object",
+        "properties": {
+          "trades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerpTradeView"
+            }
+          }
+        },
+        "required": [
+          "trades"
+        ],
+        "additionalProperties": false
+      },
+      "RefundWindowRequest": {
+        "$id": "#/components/schemas/RefundWindowRequest",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "additionalProperties": false
+      },
+      "RefundWindow": {
+        "$id": "#/components/schemas/RefundWindow",
+        "type": "object",
+        "properties": {
+          "hourId": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}-\\d{10}(\\d{2})?$"
+          },
+          "symbol": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{1,16}$"
+          },
+          "startTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "endTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "closeBy": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "refundCutoffTs": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "openPrice": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hourId",
+          "symbol",
+          "startTs",
+          "endTs",
+          "closeBy",
+          "refundCutoffTs",
+          "openPrice"
         ],
         "additionalProperties": false
       }

@@ -25,6 +25,8 @@ import {
 } from "@solana/kit";
 import { and, desc, eq, gte, hourPositions, hours, inArray, lte, symbols, vaultLedger } from "@desk/db";
 import {
+  associatedTokenAddress,
+  momentAccounts,
   buildCreateMomentLookupTable,
   buildOpenRefundedTrade,
   buildTakeHour,
@@ -37,6 +39,7 @@ import {
 import { liquidationClearsLevel, QuoteError, quoteHourly, quoteRefunded, refundDistanceBps, simLiqPrice, touchLevels, touchPrior } from "@desk/quote";
 import {
   BuildPositionRequest,
+  CloseRequest,
   CLOSED_SIGMA_FACTOR,
   DEFAULT_HOURLY_SIGMA_BPS,
   DEFAULT_REFUND_DISTANCE_BPS,
@@ -46,6 +49,11 @@ import {
   HourlyQuoteRequest,
   hourId as makeHourId,
   hourlySymbols,
+  hourlyUpdownOn,
+  REFUND_WINDOW,
+  refundWindowStart,
+  RefundWindowRequest,
+  type RefundWindow,
   hourRuleText,
   hourSession,
   offHoursBoundBps,
@@ -369,6 +377,112 @@ async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Prom
   }
 }
 
+/**
+ * The symbol's current refund window (PRD V8), created on demand by the first refunded trade:
+ * oracle price post + `init_hour_book` with no Up/Down market (system program), signed by the
+ * market creator. Starts REFUND_WINDOW.offsetS after the UTC hour so it never shares an
+ * Hourly book's address or id. Idempotent; one creator at a time per window.
+ */
+export async function ensureRefundWindow(deps: Deps, symbol: string): Promise<HourRow> {
+  const nowS = Math.floor(deps.now().getTime() / 1000);
+  const startS = refundWindowStart(nowS);
+  const endS = startS - REFUND_WINDOW.offsetS + REFUND_WINDOW.lenS;
+  const id = makeHourId(symbol, startS);
+  const have = await hourRow(deps, id);
+  if (have?.state === "OPEN") return have;
+  if (have && have.state !== "CREATING") throw new HttpError(409, "This refund window has closed. The next one opens on the hour.");
+  const creator = deps.config.creator;
+  if (!creator || !deps.config.oracle) throw new HttpError(503, "Refunded trades are paused. Try again later.");
+  const sym = await symbolRow(deps, symbol);
+  if (!sym?.active) throw new HttpError(404, "no such symbol");
+  await deps.prices.ensureFresh().catch(() => {});
+  if (!deps.prices.get(symbol)?.fresh) throw new HttpError(409, "Prices are paused. Try again shortly.");
+
+  const lockKey = `window:${id}`;
+  if ((await deps.redis.set(lockKey, "1", "EX", 60, "NX")) !== "OK") {
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const r = await hourRow(deps, id);
+      if (r?.state === "OPEN") return r;
+    }
+    throw new HttpError(503, "Getting this trade ready. Try again shortly.");
+  }
+  try {
+    const book = await hourBookAddress(deps.config.routerProgram, symbol, BigInt(startS));
+    let tx = have?.createTx ?? null;
+    if (!(await router.fetchMaybeHourBook(deps.chain.rpc, book)).exists) {
+      const cls = sym.assetClass as AssetClass;
+      const uri = deps.hours ? (await deps.hours.phx.markets().catch(() => [])).find((m) => m.symbol === symbol)?.metadata?.calendar?.calendarUri : undefined;
+      const cal = cls === "fx" || !uri ? null : await fetchPhoenixCalendar(uri).catch(() => null);
+      const info = hourSession(cls, cal, startS);
+      const flags = (info.session === "CLOSED" ? 1 : 0) | (info.session === "REOPEN" ? 2 : 0);
+      const boundBps = offHoursBoundBps(sym.maxLeverageBps);
+      if (!have) {
+        await deps.db
+          .insert(hours)
+          .values({
+            id,
+            kind: "REFUND",
+            symbol,
+            assetClass: cls,
+            hourStart: new Date(startS * 1000),
+            endTs: new Date(endS * 1000),
+            session: info.session,
+            sessionFlags: flags,
+            boundBps,
+            ruleText: refundWindowRule(symbol, startS, endS),
+            state: "CREATING",
+            hourBook: book,
+            seededUsdc: 0n,
+          })
+          .onConflictDoNothing();
+      }
+      const signer = await createSignerFromKeyPair(creator.keyPair);
+      const post = await pricePostIx(deps, symbol);
+      const sym16 = new Uint8Array(16);
+      sym16.set(new TextEncoder().encode(symbol));
+      const init = await router.getInitHourBookInstructionAsync(
+        {
+          marketCreator: signer,
+          hourBook: book,
+          simMarket: address((await simMarketAddress(deps, symbol)).toString()),
+          updownMarket: address(DEFAULT_PUBKEY),
+          symbol: sym16,
+          hourStart: BigInt(startS),
+          endTs: BigInt(endS),
+          sessionFlags: flags,
+        },
+        { programAddress: deps.config.routerProgram },
+      );
+      tx = await sendSigned(deps.chain, [...(post ? [post] : []), init], signer);
+    }
+    const b = (await router.fetchHourBook(deps.chain.rpc, book)).data;
+    const [row] = await deps.db
+      .update(hours)
+      .set({ state: "OPEN", openPriceE8: b.openE8, openPublishTs: Number(b.openPublishTs), createTx: tx ?? "unknown", updatedAt: new Date() })
+      .where(eq(hours.id, id))
+      .returning();
+    return row!;
+  } finally {
+    await deps.redis.del(lockKey);
+  }
+}
+
+async function simMarketAddress(deps: Deps, symbol: string) {
+  const m = (await deps.chain.simMarkets()).find((x) => x.symbol === symbol);
+  if (!m) throw new HttpError(404, "no such symbol");
+  return m.address.toBase58();
+}
+
+const hhmmUtc = (s: number) => new Date(s * 1000).toISOString().slice(11, 16) + " UTC";
+function refundWindowRule(symbol: string, startS: number, endS: number): string {
+  return (
+    `${symbol} refund window, ${new Date(startS * 1000).toISOString().slice(0, 10)} ${hhmmUtc(startS)} to ${hhmmUtc(endS)}. ` +
+    `The window's open is the price posted as it was created. A refund level is touched if any posted price from the open until ` +
+    `the end reaches it (at or below a down level, at or above an up level). Refunded trades close by ${HOUR_DEFAULTS.refundCloseLeadS / 60} minutes before the end.`
+  );
+}
+
 class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -391,14 +505,14 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     const rows = await deps.db
       .select()
       .from(hours)
-      .where(and(inArray(hours.symbol, wanted), gte(hours.endTs, w.from), lte(hours.hourStart, w.to)))
+      .where(and(eq(hours.kind, "HOURLY"), inArray(hours.symbol, wanted), gte(hours.endTs, w.from), lte(hours.hourStart, w.to)))
       .orderBy(hours.hourStart);
     const out = await Promise.all(rows.map((r) => hourView(deps, r, now)));
     // Upcoming hours (not created yet) for the Hourly symbols in the window.
     const have = new Set(rows.map((r) => r.id));
     const hourly = new Set(hourlySymbols());
     const syms = (await deps.db.select().from(symbols).where(inArray(symbols.symbol, wanted))).filter((s) => hourly.has(s.symbol) && s.active);
-    if (syms.length && deps.hours) {
+    if (syms.length && deps.hours && hourlyUpdownOn()) {
       const meta = new Map((await deps.hours.phx.markets().catch(() => [])).map((m) => [m.symbol, m.metadata?.calendar?.calendarUri]));
       const lenS = 3_600;
       const nowS = Math.floor(now.getTime() / 1000);
@@ -579,6 +693,7 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     } catch (e) {
       if (e instanceof QuoteError) {
         const next = `Next hour opens at ${row.endTs.toISOString().slice(11, 16)} UTC.`;
+        if (row.kind === "REFUND") return refuse(e.code === "MOVE_TOO_LARGE" ? "The price has moved close to this window's refund level. Try again on the next hour." : "Amount too small for a refunded trade.");
         return refuse(e.code === "MOVE_TOO_LARGE" ? `Too close to this hour's refund level. ${next}` : "Amount too small for a refunded trade.");
       }
       if (e instanceof Error && /resolved|expired|liquidity/i.test(e.message)) return refuse("Refunded trades for this hour have closed.");
@@ -629,6 +744,28 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     };
     await deps.redis.set(hourQuoteKey(id), JSON.stringify(stored), "EX", QUOTE_DEFAULTS.quoteTtlS + 60);
     return quote;
+  });
+
+  app.post("/refunded/window", async (req, reply) => {
+    const body = RefundWindowRequest.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "bad request", issues: body.error.issues });
+    let row;
+    try {
+      row = await ensureRefundWindow(deps, body.data.symbol);
+    } catch (e) {
+      if (e instanceof HttpError) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
+    const out: RefundWindow = {
+      hourId: row.id,
+      symbol: row.symbol,
+      startTs: row.hourStart.toISOString(),
+      endTs: row.endTs.toISOString(),
+      closeBy: new Date(row.endTs.getTime() - HOUR_DEFAULTS.refundCloseLeadS * 1000).toISOString(),
+      refundCutoffTs: new Date(row.endTs.getTime() - HOUR_DEFAULTS.refundCutoffS * 1000).toISOString(),
+      openPrice: Number(row.openPriceE8 ?? 0n) / E8,
+    };
+    return out;
   });
 
   app.post("/refunded/prepare", async (req, reply) => {
@@ -756,6 +893,46 @@ export async function hoursRoutes(app: FastifyInstance, deps: Deps) {
     return positionView(await reconcilePosition(deps, r.p, r.h).catch(() => r.p), r.h);
   });
 
+  /** Close a refunded trade before its window ends (PRD V8.4). The refund still pays if its level was touched. */
+  app.post<{ Params: { id: string } }>("/positions/:id/close", async (req, reply) => {
+    const body = CloseRequest.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "bad request" });
+    const [r] = await deps.db
+      .select({ p: hourPositions, h: hours })
+      .from(hourPositions)
+      .innerJoin(hours, eq(hours.id, hourPositions.hourId))
+      .where(eq(hourPositions.id, req.params.id));
+    if (!r || r.p.userPubkey !== body.data.user || r.p.kind !== "REFUNDED") return reply.code(404).send({ error: "no such position" });
+    const t = await deps.chain.eventTrade(r.p.pda);
+    if (!t || t.state !== router.TradeState.Open) return reply.code(409).send({ error: "This trade is already closed." });
+    const owner = address(body.data.user);
+    const user = createNoopSigner(owner);
+    const m = await momentAccounts({
+      programs: { router: deps.config.routerProgram, sim: deps.config.simProgram },
+      mint: deps.config.mint,
+      symbol: r.h.symbol,
+      pmMarket: t.pmMarket,
+      marketCreator: deps.config.marketCreator,
+    });
+    const ix = await router.getCloseEventTradeInstructionAsync(
+      {
+        caller: user,
+        trade: address(r.p.pda),
+        user: owner,
+        userUsdc: await associatedTokenAddress(owner, deps.config.mint),
+        mint: deps.config.mint,
+        simProgram: deps.config.simProgram,
+        simConfig: m.simConfig,
+        simMarket: t.simMarket,
+        simPosition: t.perpPosition,
+        simVault: m.simVault,
+      },
+      { programAddress: deps.config.routerProgram },
+    );
+    const sym = await symbolRow(deps, r.h.symbol);
+    return { tx: await userTx(deps, r.h.symbol, user, [ix], sym?.hourLookupTable ?? null) };
+  });
+
   app.get("/vault", async (_req, reply) => {
     const raw = await deps.redis.get(INVARIANT_KEY);
     const r = raw ? (JSON.parse(raw) as { hours?: { checkedAt: string; vault: object } }) : null;
@@ -774,7 +951,7 @@ async function loadQuote(deps: Deps, id: string, kind: StoredHourQuote["kind"]):
 }
 
 /** User-paid v0 tx: [oracle price post] + instructions, compressed with the symbol table; only the oracle pre-signs. */
-async function userTx(deps: Deps, symbol: string, user: ReturnType<typeof createNoopSigner>, ixs: Instruction[], table: string | null): Promise<string> {
+export async function userTx(deps: Deps, symbol: string, user: ReturnType<typeof createNoopSigner>, ixs: Instruction[], table: string | null): Promise<string> {
   const pricePost = await pricePostIx(deps, symbol);
   const { value: blockhash } = await deps.chain.rpc.getLatestBlockhash().send();
   const msg = pipe(

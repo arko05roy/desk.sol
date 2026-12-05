@@ -10,7 +10,7 @@ import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { createDb, type Db } from "@desk/db";
 import { router, sim as simClient } from "@desk/sdk";
 import { MUSDC_MINT_DEVNET, PMAMM_PROGRAM_ID } from "@desk/shared";
-import { PhoenixClient, PmAmmVenue, SimClient } from "@desk/venues";
+import { PhoenixClient, PmAmmVenue, SimClient, type SimMarketState } from "@desk/venues";
 type MarketAccount = Awaited<ReturnType<PmAmmVenue["fetchMarket"]>>;
 import { PriceBook } from "./prices.js";
 
@@ -54,6 +54,12 @@ export interface Chain {
   usdcBalance(owner: string): Promise<bigint>;
   /** Entry price of an open sim position; null when closed or missing. */
   entryPrice(position: string): Promise<number | null>;
+  /** Every sim market (Trade tab, PRD V8.3), cached a few seconds. */
+  simMarkets(): Promise<SimMarketState[]>;
+  /** Sim vault balance not reserved for open positions (caps a new position's max profit). */
+  simVaultFree(): Promise<bigint>;
+  /** An open sim position, or null once closed. */
+  simPosition(position: string): ReturnType<SimClient["fetchPosition"]>;
 }
 
 export interface Deps {
@@ -132,6 +138,20 @@ export async function createDeps(): Promise<Deps & { close: () => Promise<void> 
       const a = await simClient.fetchMaybeSimPosition(rpc, address(pos)).catch(() => null);
       return a?.exists ? Number(a.data.entryPriceE8) / 1e8 : null;
     }),
+    simMarkets: (() => {
+      const get = cached(5_000, () => sim.fetchMarkets());
+      return () => get("all");
+    })(),
+    simVaultFree: (() => {
+      const get = cached(5_000, async () => {
+        const [cfg, bal] = await Promise.all([sim.fetchConfig(), conn.getTokenAccountBalance(sim.vault, "confirmed")]);
+        const locked = cfg ? BigInt(cfg.locked.toString()) : 0n;
+        const amount = BigInt(bal.value.amount);
+        return amount > locked ? amount - locked : 0n;
+      });
+      return () => get("free");
+    })(),
+    simPosition: (pos) => sim.fetchPosition(new PublicKey(pos)),
     usdcBalance: async (owner) => {
       const r = await conn.getParsedTokenAccountsByOwner(new PublicKey(owner), { mint: new PublicKey(mint) });
       return r.value.reduce((s, a) => s + BigInt(a.account.data.parsed.info.tokenAmount.amount as string), 0n);

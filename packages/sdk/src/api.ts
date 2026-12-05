@@ -7,6 +7,15 @@
  *   const q = await api.quote({ momentId, side: "UP", maxLossUsd: 25 });
  */
 import type {
+  CloseResponse,
+  PerpBuildRequest,
+  PerpBuildResponse,
+  PerpMarketList,
+  PerpQuote,
+  PerpQuoteRequest,
+  PerpTradeList,
+  PerpTradeView,
+  RefundWindow,
   BuildPositionRequest,
   BuildPositionResponse,
   HourDetail,
@@ -97,6 +106,19 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
     position: (id: string) => call<PositionView>("GET", `/positions/${enc(id)}`),
     positions: (user: string) => call<{ positions: PositionView[] }>("GET", `/positions?user=${enc(user)}`).then((r) => r.positions),
     vault: () => call<VaultReport>("GET", "/vault"),
+    /** Close a refunded trade early: unsigned tx for the user to sign and send. */
+    closePosition: (id: string, user: string) => call<CloseResponse>("POST", `/positions/${enc(id)}/close`, { user }),
+    /** The symbol's current refund window (created on first use); then /refunded/quote with its hourId. */
+    refundWindow: (symbol: string) => call<RefundWindow>("POST", "/refunded/window", { symbol }),
+
+    // ── Trade tab: plain perps (PRD V8.3) ──
+    perpMarkets: () => call<PerpMarketList>("GET", "/perps/markets"),
+    perpQuote: (req: PerpQuoteRequest) => call<PerpQuote>("POST", "/perps/quote", req),
+    buildPerp: (req: PerpBuildRequest) => call<PerpBuildResponse>("POST", "/perps/build", req),
+    perpSubmitted: (id: string, signature: string) => call<PerpTradeView>("POST", `/perps/${enc(id)}/submitted`, { signature }),
+    closePerp: (id: string, user: string) => call<CloseResponse>("POST", `/perps/${enc(id)}/close`, { user }),
+    perpClosed: (id: string, signature: string) => call<PerpTradeView>("POST", `/perps/${enc(id)}/closed`, { signature }),
+    perpPositions: (user: string) => call<PerpTradeList>("GET", `/perps/positions?user=${enc(user)}`).then((r) => r.trades),
 
     /** WS /live. `hour` adds Up/Down prices and the countdown for that hour. Returns a close function. */
     live(p: { symbols?: string[]; trade?: string; hour?: string }, onMessage: (m: LiveMessage | HourLiveMessage) => void): () => void {

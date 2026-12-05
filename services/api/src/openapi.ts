@@ -197,6 +197,72 @@ export function buildOpenApi() {
           responses: { 200: ok("PositionView"), 404: err("no such position") },
         },
       },
+      "/positions/{id}/close": {
+        post: {
+          summary: "Close a refunded trade early: unsigned transaction for the user to sign",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+          requestBody: { required: true, ...json("CloseRequest") },
+          responses: { 200: ok("CloseResponse"), 404: err("no such position"), 409: err("Already closed") },
+        },
+      },
+      "/refunded/window": {
+        post: {
+          summary: "The symbol's current refund window (created on first use). Use its hourId with /refunded/*.",
+          requestBody: { required: true, ...json("RefundWindowRequest") },
+          responses: { 200: ok("RefundWindow"), 404: err("No such symbol"), 409: err("Prices paused or window closed"), 503: err("Paused or busy; retry") },
+        },
+      },
+      "/perps/markets": { get: { summary: "Every perp market on the sim with its live price and limits", responses: { 200: ok("PerpMarketList") } } },
+      "/perps/quote": {
+        post: {
+          summary: "Numbers for a plain perp position, exactly as the sim computes them",
+          requestBody: { required: true, ...json("PerpQuoteRequest") },
+          responses: { 200: ok("PerpQuote", "`tradable=false` with a reason when it can't open now"), 404: err("No such symbol"), 422: err("Amount or leverage out of range") },
+        },
+      },
+      "/perps/build": {
+        post: {
+          summary: "Unsigned open transaction for a plain perp (the user owns the position)",
+          requestBody: { required: true, ...json("PerpBuildRequest") },
+          responses: {
+            200: ok("PerpBuildResponse", "Sign `tx`, send it, then POST /perps/{id}/submitted"),
+            409: err("Not tradable right now (reason in `error`)"),
+            422: err("Out of range, or not enough USDC"),
+            451: err("Not available in the user's country"),
+          },
+        },
+      },
+      "/perps/{id}/submitted": {
+        post: {
+          summary: "Report the signature of the sent open transaction",
+          parameters: [idParam("id", "Trade id")],
+          requestBody: { required: true, ...json("SubmittedRequest") },
+          responses: { 200: ok("PerpTradeView"), 404: err("No such trade") },
+        },
+      },
+      "/perps/{id}/close": {
+        post: {
+          summary: "Unsigned close transaction for an open perp",
+          parameters: [idParam("id", "Trade id")],
+          requestBody: { required: true, ...json("CloseRequest") },
+          responses: { 200: ok("CloseResponse"), 404: err("No such trade"), 409: err("Not open") },
+        },
+      },
+      "/perps/{id}/closed": {
+        post: {
+          summary: "Report the signature of the sent close transaction; records the payout",
+          parameters: [idParam("id", "Trade id")],
+          requestBody: { required: true, ...json("SubmittedRequest") },
+          responses: { 200: ok("PerpTradeView"), 404: err("No such trade") },
+        },
+      },
+      "/perps/positions": {
+        get: {
+          summary: "A wallet's perp trades, newest first (live P&L at the mark)",
+          parameters: [{ name: "user", in: "query", required: true, schema: { type: "string" } }],
+          responses: { 200: ok("PerpTradeList"), 400: err("user is required") },
+        },
+      },
       "/vault": { get: { summary: "Public vault report: LP P&L and fees per symbol, session and weekend", responses: { 200: ok("VaultReport"), 503: err("No report yet") } } },
       "/resolutions": {
         get: {

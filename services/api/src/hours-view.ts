@@ -34,15 +34,18 @@ export interface Tradability {
 
 /** Hourly (`kind = "hourly"`) or refunded trades on this hour, now. */
 export function hourTradability(
-  row: Pick<HourRow, "state" | "endTs" | "updownMarket" | "skipReason">,
+  row: Pick<HourRow, "state" | "endTs" | "updownMarket" | "skipReason"> & { kind?: string },
   kind: "hourly" | "refunded",
   priceFresh: boolean,
   now: Date,
 ): Tradability {
   const no = (reason: string) => ({ tradable: false, reason });
-  const next = `Next hour opens at ${hhmm(row.endTs)}.`;
+  const refundWindow = row.kind === "REFUND";
+  const next = refundWindow ? "The next window opens on the hour." : `Next hour opens at ${hhmm(row.endTs)}.`;
   if (row.state === "SKIPPED") return no("No market this hour. " + next);
-  if (row.state === "CREATING" || !row.updownMarket) return no("Opening this hour. Try again in a few seconds.");
+  // Refund windows (PRD V8) have no Up/Down market, and no Hourly trading.
+  if (row.state === "CREATING" || (!row.updownMarket && !refundWindow)) return no("Opening this hour. Try again in a few seconds.");
+  if (refundWindow && kind === "hourly") return no("No Hourly market in a refund window.");
   if (row.state !== "OPEN") return no("This hour is closed. " + next);
   const cutoffS = kind === "hourly" ? HOURLY_QUOTE_CUTOFF_S : HOUR_DEFAULTS.refundCutoffS;
   if (now.getTime() >= row.endTs.getTime() - cutoffS * 1000) {
