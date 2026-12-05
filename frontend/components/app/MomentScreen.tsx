@@ -35,7 +35,7 @@ export function MomentScreen() {
             <button type="button" className="abtn" onClick={reload}>
               Try again
             </button>
-            <Link className="abtn abtn-line" href="/app/earnings">
+            <Link className="abtn abtn-line" href="/app">
               Back to this week
             </Link>
           </div>
@@ -54,7 +54,7 @@ export function MomentScreen() {
 
   return (
     <div className="awrap brand-page" style={{ "--brand": brandColor(m.ticker) } as CSSProperties}>
-      <Link href="/app/earnings" className="back">
+      <Link href="/app" className="back">
         <span aria-hidden="true">←</span> This week
       </Link>
       <header className="mhead">

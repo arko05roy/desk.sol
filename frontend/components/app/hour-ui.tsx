@@ -1,9 +1,6 @@
 import type { HourView, PositionView } from "@desk/shared";
 import { span } from "@/lib/format";
 
-/** v1 earnings moments stay reachable only with this flag (PRD v2 §8). */
-export const EVENTS_ENABLED = process.env.NEXT_PUBLIC_EVENTS_ENABLED === "1";
-
 const NAMES: Record<string, string> = { NVDA: "NVIDIA", GOLD: "Gold", SKHY: "SK hynix", TSLA: "Tesla", AAPL: "Apple", WTIOIL: "Oil" };
 /** "NVIDIA", "Gold": what a sentence calls the asset. */
 export const assetName = (symbol: string) => NAMES[symbol] ?? symbol;

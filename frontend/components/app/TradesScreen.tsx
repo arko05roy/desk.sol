@@ -7,7 +7,7 @@ import { shortDate, signedUsd, toUsd, usdBase, when } from "@/lib/format";
 import { useMoments, useNow, usePositions, useTrades } from "@/lib/hooks";
 import { useWallet } from "@/lib/wallet";
 import { shortName, Ticker } from "./moment-ui";
-import { assetName, EVENTS_ENABLED, hourRange, POSITION_STATE } from "./hour-ui";
+import { assetName, hourRange, POSITION_STATE } from "./hour-ui";
 
 const STATE: Record<TradeView["state"], [string, string]> = {
   QUOTED: ["Confirming", "pill-wait"],
@@ -26,7 +26,7 @@ export function TradesScreen() {
   const moments = useMoments();
   const now = useNow(30_000);
   const byId = new Map<string, MomentView>((moments.data ?? []).map((m) => [m.id, m]));
-  const next = EVENTS_ENABLED ? moments.data?.find((m) => (m.status === "UPCOMING" || m.status === "OPEN") && m.dateConfirmed) : undefined;
+  const next = moments.data?.find((m) => (m.status === "UPCOMING" || m.status === "OPEN") && m.dateConfirmed);
 
   const ts = trades.data ?? [];
   const ps = positions.data ?? [];
@@ -82,10 +82,21 @@ export function TradesScreen() {
       ) : !any ? (
         <div className="empty">
           <h2>No trades yet.</h2>
-          <p>Pick an asset for this hour and take Up or Down. It settles itself when the hour ends.</p>
-          <Link className="abtn abtn-signal" href="/app">
-            See this hour <span className="arr" aria-hidden="true">→</span>
-          </Link>
+          <p>Take a side on a company&apos;s earnings with a fixed max loss, or trade any listed asset Up or Down for the hour.</p>
+          <div className="row-btns" style={{ justifyContent: "center" }}>
+            {next ? (
+              <Link className="abtn abtn-go" href={`/app/m/${next.id}`}>
+                {shortName(next.name)} reports {when(next.eventTs, now)} <span className="arr" aria-hidden="true">→</span>
+              </Link>
+            ) : (
+              <Link className="abtn abtn-go" href="/app">
+                See this week
+              </Link>
+            )}
+            <Link className="abtn abtn-signal" href="/app/hourly">
+              Trade this hour <span className="arr" aria-hidden="true">→</span>
+            </Link>
+          </div>
         </div>
       ) : (
         <>

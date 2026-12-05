@@ -5,7 +5,7 @@ import Link from "next/link";
 import { countdown, pct, price } from "@/lib/format";
 import { useHours, useNow } from "@/lib/hooks";
 import { Ticker } from "./moment-ui";
-import { assetName, cents, clock, currentHour, EVENTS_ENABLED, hourRange, hourState, HourPill } from "./hour-ui";
+import { assetName, cents, clock, currentHour, hourRange, hourState, HourPill } from "./hour-ui";
 
 /**
  * Home (PRD v2 §8): one row per symbol for this hour (live price, the hour's open, Up/Down
@@ -21,8 +21,8 @@ export function Timeline() {
     <div className="awrap page-top">
       <div className="ptitle hl-title">
         <div>
-          <h1>This hour</h1>
-          <p className="dim">Pick an asset, take Up or Down. Every hour settles on the hour.</p>
+          <h1>Hourly</h1>
+          <p className="dim">Trade any listed asset Up or Down for this hour. Every hour settles on the hour.</p>
         </div>
         <div className="hl-clock">
           <span className="label">Hour ends in</span>
@@ -56,14 +56,6 @@ export function Timeline() {
         </div>
       )}
 
-      {EVENTS_ENABLED && (
-        <p className="fine2" style={{ marginTop: 28 }}>
-          Earnings moments are still on.{" "}
-          <Link className="textlink" href="/app/earnings">
-            See this week&apos;s earnings
-          </Link>
-        </p>
-      )}
     </div>
   );
 }

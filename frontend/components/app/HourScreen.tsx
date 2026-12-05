@@ -26,8 +26,8 @@ export function HourScreen() {
             <button type="button" className="abtn" onClick={reload}>
               Try again
             </button>
-            <Link className="abtn abtn-line" href="/app">
-              Back to this hour
+            <Link className="abtn abtn-line" href="/app/hourly">
+              Back to Hourly
             </Link>
           </div>
         </div>
@@ -48,8 +48,8 @@ export function HourScreen() {
 
   return (
     <div className="awrap brand-page" style={{ "--brand": brandColor(h.symbol) } as CSSProperties}>
-      <Link href="/app" className="back">
-        <span aria-hidden="true">←</span> This hour
+      <Link href="/app/hourly" className="back">
+        <span aria-hidden="true">←</span> Hourly
       </Link>
       <header className="mhead">
         <Ticker symbol={h.symbol} large />

@@ -6,8 +6,8 @@ import { WalletProvider } from "@/lib/wallet";
 import "./app.css";
 
 export const metadata: Metadata = {
-  title: { default: "This hour · desk.sol", template: "%s · desk.sol" },
-  description: "Hourly Up/Down and refunded trades on stocks and gold, settled on Solana every hour.",
+  title: { default: "This week · desk.sol", template: "%s · desk.sol" },
+  description: "Earnings trades with a fixed max loss, and hourly Up/Down trades, settled on Solana.",
 };
 
 export default function AppLayout({ children }: LayoutProps<"/app">) {
@@ -23,7 +23,7 @@ export default function AppLayout({ children }: LayoutProps<"/app">) {
         <main id="main">{children}</main>
         <footer className="afoot">
           <div className="afoot-in awrap">
-            <span>desk.sol runs on Solana devnet with test USDC. Nothing here is real money. Every hour is resolved by desk.sol under its published rule.</span>
+            <span>desk.sol runs on Solana devnet with test USDC. Nothing here is real money. Earnings protection and every hour are resolved by desk.sol under their published rules.</span>
             <nav aria-label="Legal">
               <Link href="/terms">Terms</Link>
               <Link href="/privacy">Privacy</Link>
