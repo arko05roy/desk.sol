@@ -1,0 +1,280 @@
+<div align="center">
+
+<img src="frontend/public/brand/hero.png" alt="desk.sol" width="100%" />
+
+# desk.sol
+
+### Perps that pay you back.
+
+**Get liquidated on a Phoenix perp, and a prediction market pays you.**
+Automatically. No claim form, no support ticket. Enforced on-chain.
+
+`Solana` · `Phoenix perps` · `pm-AMM prediction markets` · `Anchor` · `devnet`
+
+</div>
+
+---
+
+## The 10-second version
+
+A perp gives you leverage, and one wick can wipe you out.
+desk.sol attaches a **prediction market on your own liquidation** to the trade:
+
+> *"Will NVDA touch $120.92 before 12:00?"*
+
+You buy **YES** for a few cents on the dollar. If the wick comes and you're liquidated, the market
+resolves YES and the payout lands in your wallet. **Nobody files a claim. Nobody approves it.**
+The program refuses to sell you a refund that could fail to pay.
+
+```
+NVDA  Up 10×   $100 in
+
+  Plain perp                    desk.sol
+  ───────────                   ─────────────────────────
+  Liquidated → −$100            Liquidated → −$100
+                                Refund     → +$60  (paid by the market)
+                                Cost       → −$3
+                                ─────────────────────────
+  Worst case: −$100             Worst case: −$43, shown on the button
+```
+
+---
+
+## Why this needs to exist
+
+Liquidations are the single most painful moment in perps, and today the only "refund" is a
+company deciding to be nice:
+
+- **Retail lost $344M** to forced liquidations on Hyperliquid's ten biggest markets (AFT, 2026).
+  None of it came back.
+- **When a venue *does* pay people back, it's manual and one-off.** After bad wicks on
+  pre-IPO perps (SpaceX on Ventuals in May, SK hynix on trade.xyz in July), traders were
+  compensated by hand days later, explicitly *"not a precedent."*
+- **Traders already pay for this.** Nexus Mutual's leveraged-liquidation cover and Germany's
+  turbo certificates (~543,000 retail users, BaFin) exist because people want leverage *with a
+  known floor*.
+
+desk.sol turns "maybe the venue refunds you" into **a market that has to pay**.
+
+---
+
+## What you can do
+
+| | What it is | Who it's for |
+|---|---|---|
+| **1. Buy perps** | Go Up or Down with leverage on 59 Phoenix markets (US stocks, gold, oil, FX), every day of the week, straight from desk.sol. A plain perp, your leverage, your call. | Anyone who wants leverage |
+| **2. Trade with the refund on** | Flip **"Refund if liquidated"** and the desk sizes your leverage so liquidation sits at the refund level. Perp + prediction market, **one signature**. | Traders who want leverage with a worst case |
+| **3. Import your Phoenix perp** | Paste your wallet and desk.sol pulls in your live Phoenix positions with their liquidation prices, from Phoenix's public trader-state API. *Read-only today; protecting them goes live with mainnet routing.* | Traders already on Phoenix, Solflare or Decrypt |
+| **4. Protect a position you already have** | Already in a trade? Tap **Protect**. desk.sol checks your position's own liquidation price on-chain and sells you its liquidation market. Your position is never touched: it stays yours. | Anyone already holding a perp |
+| **5. Earn by backing the refunds** | Deposit a stock. The vault holds it, shorts the same amount (so price moves cancel), and backs the refund markets. Holders earn the refund premiums plus funding. | Stock holders who want yield without price risk |
+
+---
+
+## A trade, start to finish
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor T as Trader
+    participant R as desk_router
+    participant P as Perp (Phoenix-priced)
+    participant M as pm-AMM market<br/>"touches $L before window end?"
+    participant W as Workers
+
+    T->>R: Protect (one signature)
+    R->>P: read position: margin, size, entry
+    R->>R: I2 check — liquidation price is at or beyond $L
+    R->>M: buy YES with the premium, into an escrow the program owns
+    Note over P: Price wicks through $L
+    P-->>T: position liquidated
+    W->>M: window ends → resolve YES (price touched $L)
+    W->>R: claim_cover (permissionless)
+    R->>T: payout in USDC, no action from the trader
+```
+
+**The guarantee (invariant I2): liquidated ⇒ touched ⇒ paid.**
+Before any refund is sold, the router runs the simulator's *own* liquidation math one price
+tick beyond the refund level and requires the position to still be safe there. Liquidation is
+monotone in price, so **every price that can liquidate you is a price that resolves the market
+YES.** If the check fails, the whole transaction reverts and nothing is charged.
+
+This is checked:
+- exhaustively in a unit test over a grid of leverage × maintenance margin × size × entry × level
+  (`passing_check_means_no_liquidation_inside_level`, >1,000 passing cases, every price step scanned);
+- end-to-end in LiteSVM against the **real pm-AMM program dumped from devnet**;
+- live on devnet (below).
+
+---
+
+## Proven on devnet
+
+The v4 gate (`services/workers/src/hours/cover-e2e.ts`), run 2026-12-06 on AMD:
+
+| Step | Result | Transaction |
+|---|---|---|
+| Open a plain 3× perp, no refund | entry $447.77 · liquidation $320.90 | [`Vhyv99JU…`](https://explorer.solana.com/tx/Vhyv99JUi1bneofm2zcGsByTJriJdCXpRvoUuH1cuS3WjDwgAiMRVioaS1nA6x364SKJi2iEtX2MDfNZpZgM8pG?cluster=devnet) |
+| Protect it afterwards | paid **$0.28** for **$11.98** of YES · level $420.92 · I2 passed on-chain | [`57YbTZSV…`](https://explorer.solana.com/tx/57YbTZSVzDTcmxd3jf2ygtPkLoB4WJUkP3u6Ra9zXWGJZbMhCQsHabQAh8Ggn8YMSoj3FkMFtAPRRWnYihDpDMFy?cluster=devnet) |
+| Crash + liquidation (outside the router) | price $317.69 → position liquidated | [`2kDaaaqT…`](https://explorer.solana.com/tx/2kDaaaqTwuqF3LBCaWGBURedvRXCVUwjD95Us22FHtZFSu33PUbTEYBgLgd4HHbdZC1dUoaQrUFpbfu8PRnnhcTA?cluster=devnet) |
+| Window ends, market resolves, `claim_cover` | **$11.976076 paid**, exactly the YES bought | [`2nWvBjZZ…`](https://explorer.solana.com/tx/2nWvBjZZ5LrvzmwJxPyyoQ8TtFTwMdozP5nsBZiCToPSY2bgM3EjnUeTREdWRf8Jk568mzFic69T3GHu3tKmNhQj?cluster=devnet) |
+
+$0.28 in, **$11.98 back** when the wick came. No user action after the first signature.
+
+---
+
+## Why Solana
+
+This product is **atomic composability** made concrete: a perp position, an outcome-market buy
+and a safety proof that reads one program's state to authorize a trade on another, **in one
+transaction**, or nothing happens.
+
+- **One signature.** Open a perp and buy its liquidation market together. If either leg or the
+  I2 proof fails, both revert.
+- **Programs read each other's state.** `protect_position` reads a perp position's margin,
+  size and entry directly from the perp program's account. No oracle, no off-chain attestation.
+- **Fast markets.** Refund windows are minutes-to-hours long; pm-AMM was designed for exactly
+  these short-lived outcome markets.
+- **Prices from Phoenix.** Markets settle on the same Phoenix mark the perp uses, relayed
+  on-chain every few seconds.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph chain [Solana devnet]
+        R[desk_router<br/>refunded trades · covers · I2]
+        S[desk_perp_sim<br/>Phoenix-priced perps]
+        PM[pm-AMM<br/>touch markets]
+        V[desk_vault<br/>hedged stock vault]
+        SP[desk_spot<br/>test stock tokens]
+    end
+    PX[(Phoenix API<br/>prices · markets · trader state)]
+    API[api<br/>quote · build · cover]
+    WK[workers<br/>relay · creator · resolver · claimers · invariants]
+    FE[frontend<br/>Next.js]
+
+    FE --> API --> R
+    R --> S
+    R --> PM
+    V --> PM
+    V --> S
+    SP --> V
+    PX --> WK --> S
+    WK --> PM
+    WK --> R
+    PX --> API
+```
+
+| Program | Devnet address | Role |
+|---|---|---|
+| `desk_router` | `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` | Atomic perp + refund open, `protect_position`, claims, I2 |
+| `desk_perp_sim` | `FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba` | Isolated-margin perps priced by the Phoenix relay (Phoenix has no devnet) |
+| `desk_vault` | `HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy` | Stock deposits, hedged short, funding, seeds refund markets |
+| `desk_spot` | `Cmk8HfFGD4wBNaFJtKGVns4ziAmLRo4bHnKPftSgHkNp` | Test stock tokens (the way into the vault on devnet) |
+| pm-AMM | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` | Prediction markets (not ours) |
+
+**Workers:** price relay (Phoenix → chain), market creator, resolver (replays every price post
+against the rule), hour/refund/**cover** claimers, keeper closes, and an invariant checker that
+recomputes I1–I3 and the vault's books every tick.
+
+---
+
+## Repo map
+
+```
+programs/
+  desk_router/        Anchor: open, register_refunded_trade, protect_position, claims
+    src/instructions/cover.rs     ← "protect any position"
+    tests/litesvm.rs              ← real pm-AMM in LiteSVM
+  desk_perp_sim/      Phoenix-priced perp simulator
+  desk_vault/         hedged holder vault
+  desk_spot/          test stock tokens
+packages/
+  sdk/                @solana/kit clients (Codama-generated) + tx builders
+  quote/              pricing: refund sizing, touch priors, liquidation math
+  venues/             Phoenix, pm-AMM, sim adapters
+  shared/ db/         types, schema
+services/
+  api/                Fastify: /perps, /refunded, /cover, /cover/phoenix, /vault …
+  workers/            relay, resolver, claimers, invariants, devnet gates
+frontend/             Next.js landing + app (Trade, Earn, Your trades)
+```
+
+---
+
+## Run it
+
+```bash
+pnpm install
+cp .env.example .env          # RPC_URL, program IDs, MUSDC_MINT, DATABASE_URL, REDIS_URL
+pnpm dev                      # Postgres + Redis (docker), migrations, API, workers, frontend
+```
+
+Open `http://localhost:3000/app`. You need devnet SOL ([faucet.solana.com](https://faucet.solana.com))
+and test USDC (**Add funds** in the app).
+
+**Tests**
+
+```bash
+anchor build && scripts/dump-fixtures.sh   # pm-AMM fixtures for LiteSVM
+cargo test                                  # 54 Rust tests incl. LiteSVM + the I2 grid
+pnpm test                                   # quote engine, API, workers
+```
+
+**Devnet gates** (spend devnet SOL; run with a short refund window):
+
+```bash
+# API with 10-minute windows
+API_PORT=8788 REFUND_WINDOW_S=600 REFUND_WINDOW_ALIGN_S=300 REFUND_CUTOFF_S=180 pnpm --filter @desk/api dev
+# protect → crash → paid
+API=http://localhost:8788 SYMBOL=AMD LEV=3 pnpm --filter @desk/workers exec tsx src/hours/cover-e2e.ts
+```
+
+---
+
+## Earn: who's on the other side
+
+Refund markets need someone to sell the protection. On desk.sol it's **stock holders**:
+
+1. Deposit a stock token.
+2. The vault shorts the same amount on the perp, so the position is hedged and price moves cancel.
+3. The vault seeds the refund markets and earns the premiums, plus funding on the short.
+
+**90-day backtest** on public Phoenix data (`docs/s5-apy.md`, a model, not a promise):
+
+| | TSLA | MU | NVDA | GOOGL | AMZN |
+|---|---:|---:|---:|---:|---:|
+| Backtest APY | 95.4% | 66.6% | 62.6% | 54.9% | 52.0% |
+
+The assumptions and what's *not* counted are spelled out in the doc.
+
+---
+
+## Honest limits
+
+- **Devnet, test USDC.** Phoenix has no devnet, so perps run on a simulator priced by the live
+  Phoenix feed. Real Phoenix positions are shown read-only until mainnet routing.
+- **The refund is a share of margin** (60% by default), not your whole loss. The worst case is
+  shown before you sign.
+- **A touch pays even without a liquidation.** The market asks "did price touch the level?",
+  so if price touches it and recovers, you still get paid.
+- **Windows end.** A refund covers one window (minutes to 4 hours); it doesn't renew yet.
+
+---
+
+## What's next
+
+- **Mainnet Phoenix routing:** protect real Phoenix positions in Solflare, the Phoenix app or anywhere else.
+- **Rolling cover** that renews itself window after window.
+- **Saved before liquidation:** a level set just above liquidation, with the payout topping up
+  margin in the same transaction, so the wick never closes the trade.
+- **Open liquidation markets** anyone can trade, so speculators fund other traders' cover.
+
+---
+
+<div align="center">
+
+**desk.sol** · Perps that pay you back. Settled on Solana.
+
+</div>
