@@ -38,7 +38,7 @@ The trader gets a floor. The holder gets a job for their stock. Every refund is 
 ## Why now
 
 - Polymarket and Kalshi just added perps, in a separate tab. We made them one trade.
-- 543,000 retail traders in Germany already pay for leverage with a floor. On-chain, nobody sells it.
+- 543,000 retail traders in Germany already pay for leverage with a floor. On perps, the floor is still a favor.
 - Venues are racing to accept tokenized stocks as margin. Ours is hedged and keeps earning.
 
 **Get liquidated. Get paid.**
