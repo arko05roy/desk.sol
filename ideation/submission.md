@@ -2,45 +2,63 @@
 desk.sol
 
 # Short Description
-desk.sol is a perps app on Solana where every trade can come with a prediction market on its own liquidation. If you get liquidated, the market pays you back. Tokenized-stock holders sell these refunds, earn from them, and can use the same balance as margin.
+Perps that refund your liquidation. Every trade can carry a prediction market on its own liquidation price, so the wick that takes your position pays you back, automatically. Tokenized-stock holders sell the refunds from a hedged vault, and that balance is their margin.
 
 # Full Description
 
-> **desk.sol is a perpetual futures app on Solana that pays you back when you get liquidated.**
+**Perps that refund your liquidation.** Every trade can carry a prediction market on its own liquidation price. If a wick takes the position, the market pays you, with no claim and no one to approve it.
 
-### How it works
+### The problem
 
-1. You open a perp, e.g. **long NVDA at 10×**.
-2. In the same transaction, desk.sol buys YES on *"Will price touch your liquidation level?"*
-3. Price never gets there → your trade carries on. The refund cost a few cents.
-4. A wick liquidates you → the market resolves **YES** → money lands in your wallet. **No claim, no approval.**
+A leveraged position has a price where it is taken from you. On tokenized-stock perps that price is usually reached when the stock market is shut and the perp follows thin prints. In July, one off-hours SK hynix trade liquidated $57.4M of longs in seconds. The venue refunded them by hand and called it "not a precedent." Retail lost $344M to forced liquidations on Hyperliquid's ten biggest markets in 2026 (AFT), and none of it came back.
 
-Before selling a refund, desk.sol checks on-chain that every price that could liquidate you also resolves the market YES. If not, the trade doesn't go through.
+Insurance funds exist so the exchange survives your liquidation. Nothing is built so that you do.
 
-| $100 at 10× | Plain perp | desk.sol |
-|---|:---:|:---:|
-| Liquidated | −$100 | −$100 |
-| Refund from the market | — | **+$60** |
-| Refund cost | — | −$3 |
-| **Worst case** | **−$100** | **−$43** |
+Meanwhile the other side of the market, people holding tokenized stocks, has almost nothing to do with them: ~$607M on Solana, earning about 2% in lending vaults.
 
-### What you can do
+### What it is
 
-- **Trade with the refund on**: perp + prediction market, one signature, worst case on the button
-- **Protect**: add a refund to a trade you already have, in one tap
-- **Import from Phoenix**: paste your wallet and see your live Phoenix perps with their liquidation prices
-- **Earn**: deposit tokenized stocks (TSLAx, NVDAx…). The vault hedges them, sells the refunds, and pays holders the premiums plus funding
-- **Trade from Earn**: use your Earn balance as margin. Lock part of it, go long or short, **$0 USDC**
+One engine, five ways in:
 
-### Why we built it
+- **Refunded trade.** Open a perp with "Refund if liquidated" on. desk.sol sizes your leverage so liquidation sits at the refund level and buys the market in the same transaction. Worst case is on the button: $100 at 10× is −$100 on a plain perp, −$43 here.
+- **Protect.** Already in a trade? One tap reads your position's liquidation price on-chain and sells you its market. The position is never touched.
+- **Import from Phoenix.** Paste a wallet and see your live Phoenix perps with their liquidation prices, from Phoenix's trader-state API. Read-only until mainnet routing.
+- **Earn.** Deposit NVDAx or TSLAx. The vault holds it, shorts the same amount, seeds the refund markets and earns their premiums plus funding. Paid risk, priced by an AMM.
+- **Trade from Earn.** The Earn balance is margin. Lock shares, the vault lends up to 85% of their value, go long or short. No USDC.
 
-- **$344M** lost by retail to liquidations on Hyperliquid's ten biggest markets in 2026. None refunded.
-- **$57.4M** of longs liquidated in seconds by **one** off-hours SK hynix trade. The venue's refund was a one-off.
-- **~2%** is all tokenized stocks on Solana earn sitting in vaults today.
+### Why a liquidation always pays
 
-**Traders get a floor. Holders get a use for what they own.**
+The refund is a pm-AMM market on one question: did price touch level L before the window closed?
 
-### Where it stands
+Before selling it, the router runs the perp's own liquidation math one price tick beyond L and requires the position to still be safe there. Liquidation is monotone in price, so every price that can liquidate you is a price that resolves the market YES. If the check fails, the whole transaction reverts and nothing is charged.
 
-- Live on **Solana devnet** (test USDC), real **Phoenix** prices, **pm-AMM** prediction markets
-- Full devnet run on AMD: **$0.28** refund → position liquidated → **$11.98** paid out
+YES tokens sit in a program-owned escrow. After resolution, `claim_cover` is permissionless and pays the trader directly. Checked over a grid of leverage × maintenance margin × size × entry × level, more than 1,000 cases with every price step scanned, and in LiteSVM against the real pm-AMM program.
+
+A touch pays even without a liquidation. We'd rather over-pay than under-pay.
+
+### Why the vault can lend
+
+An Earn share is a stock plus a short of the same size, so it holds its dollar value as the stock moves. That makes it collateral that doesn't fall with your trade.
+
+The margin trade is its own isolated position, owned by a per-trade account, so it can never lose more than its loan. The loan is capped below the locked shares' value. A loss burns the trader's locked shares at NAV, never anyone else's. In testing, a 10× long liquidated by a stranger moved the other depositor's balance by less than 0.5%. The loan is counted in NAV while it's out, so nobody's share price moves when the vault lends.
+
+### Verified on devnet
+
+| Step | Result |
+|---|---|
+| Open AMD long, 3×, $20 | liquidation $320.90 |
+| Protect | $0.28 for $11.98 of YES at $420.92, check passed on-chain |
+| AMD to $317.69 | position liquidated |
+| Window closes, `claim_cover` | **$11.976076 paid**, exactly the YES held |
+
+No action from the trader after the first signature. Transaction links in the repo.
+
+### Why Solana
+
+The perp, the market buy and the check that ties them together run in one transaction, or none of it does. The router reads the perp's account directly to authorize a trade on another program, with no oracle and no off-chain attestation. Refund windows run minutes to hours, which pm-AMM was built for, and settlement costs fractions of a cent.
+
+### What is live
+
+Four Anchor programs on devnet (router, Phoenix-priced perp engine, hedged vault, test tokenized stocks), the pm-AMM markets, workers that relay Phoenix prices on-chain every few seconds, create and resolve markets and pay claims, and the app. Phoenix has no devnet, so perps run on an engine priced by the live Phoenix mark.
+
+Next: route to real Phoenix positions on mainnet, so Protect works inside Solflare or the Phoenix app. Then rolling cover that renews each window, and open liquidation markets anyone can trade, so speculators fund other traders' floors.
