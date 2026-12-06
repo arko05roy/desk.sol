@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { StockCycler } from "./StockCycler";
 import { ShaderImage, type ShaderHandle } from "./ShaderImage";
 import { gsap, ScrollTrigger, reducedMotion } from "./motion";
 
@@ -69,14 +70,11 @@ export function Hero() {
       <p className="hero-cue" aria-hidden="true"><span />Scroll to step through</p>
       <div className="hero-foot">
         <h1 id="hero-title">
-          Any US stock, from <span className="coin-word"><span className="coin" style={{ ["--c" as string]: "#76b900", ["--src" as string]: "url(/coins/nvidia.svg)" }} aria-hidden="true" />Nvidia</span> to pre-IPO <span className="coin-word"><span className="coin" style={{ ["--c" as string]: "#d97757", ["--src" as string]: "url(/coins/anthropic.svg)" }} aria-hidden="true" />Anthropic</span>.
-          Any country. No liquidation.
+          <span className="sr-only">Tokenized stock perps that pay you back.</span>
+          <span aria-hidden="true">Tokenized <StockCycler /><br />perps that pay you back.</span>
         </h1>
         <div className="hero-side">
-          <p className="hero-sub">
-            Long or short with full upside, a max loss you lock in, built-in protection against hard gaps,
-            and USDC paid straight to your wallet. One tap.
-          </p>
+          <p className="hero-sub">Long Nvidia. Short Tesla. Call earnings night. Get liquidated, get paid.</p>
           <div className="hero-ctas">
             <Link href="/app" className="btn btn-paper">Open the app</Link>
             <a href="#how" className="btn btn-ghost">How it works</a>

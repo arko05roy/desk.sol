@@ -7,30 +7,30 @@ import { Wordmark } from "@/components/Mark";
 
 const STATS = [
   {
-    n: "$43.8M",
-    t: "of chip-stock perp positions were force-closed in ten minutes on 17 Oct 2026, when perps fell 6% while the reference price fell 1.5%.",
-    src: "Bitquery",
-    href: "https://bitquery.io/investigations/hyperliquid-stock-perps-saturday-crash",
+    n: "$344M",
+    t: "lost by retail to forced liquidations on Hyperliquid's ten biggest markets. Not a cent came back. On desk.sol, it does.",
+    src: "Jia, Moallemi et al., AFT 2026",
+    href: "https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.AFT.2026.36",
   },
   {
-    n: "5%",
-    t: "is all it takes to wipe out a 20× position. An ordinary earnings move is bigger than that.",
-    src: "Hyperliquid guide",
-    href: "https://hyperliquidguide.com/guides/trading/hyperliquid-stock-perps-weekend-gaps",
+    n: "2 tabs",
+    t: "Polymarket and Kalshi put perps next to their prediction markets. We put them in the same trade.",
+    src: "Decrypt, Sep 2026",
+    href: "https://decrypt.co/377483",
   },
   {
-    n: "905M",
-    t: "options contracts traded on Robinhood in Q3 2026. Retail traders in India and much of Asia can't buy US options at all.",
-    src: "Robinhood Q3 2026",
-    href: "https://investors.robinhood.com/news-releases/news-release-details/robinhood-reports-third-quarter-2026-results",
+    n: "543,000",
+    t: "Germans trade leverage with a fixed worst case. On-chain, nobody built it. So we did.",
+    src: "BaFin",
+    href: "https://www.bafin.de/SharedDocs/Downloads/EN/Aufsichtsrecht/Verfuegungen/dl_vf_allgemeinverfuegung_turbo_zertifikate_en.pdf",
   },
 ];
 
 const FEATURES = [
-  { img: "/brand/hero.png", pos: "50% 100%", t: "Pick the moment.", b: "The home screen is a calendar of upcoming earnings, each with its expected move. You trade the event, not a ticker." },
-  { img: "/brand/reader-wave.jpg", pos: "60% 40%", t: "Your max loss is on the button.", b: "You choose the most you can lose before you sign. That number is fixed and shown on every screen where money is at risk." },
-  { img: "/brand/monitor-meadow.jpg", pos: "50% 72%", t: "No liquidation.", b: "The position is sized so the expected event move can't close it, and protection pays out if the stock gaps hard against you." },
-  { img: null, pos: "", t: "It settles itself.", b: "When the event window ends, the trade closes and USDC lands in your own wallet. Nothing stays open overnight by accident." },
+  { img: "/brand/hero.png", pos: "50% 100%", t: "Pick anything.", b: "Nvidia, SpaceX, gold, oil. Any day of the week, including the two Wall Street takes off." },
+  { img: "/brand/reader-wave.jpg", pos: "60% 40%", t: "Your worst case is on the button.", b: "Refund $60, cost $3, before you sign. We don't bury numbers in the docs. We put them on the button." },
+  { img: "/brand/monitor-meadow.jpg", pos: "50% 72%", t: "A prediction market on your own trade.", b: "Will this trade get liquidated? We price that question, sell you the answer and settle it on Phoenix's price." },
+  { img: null, pos: "", t: "Liquidated? Paid.", b: "The market resolves and USDC hits your wallet. Stock holders backed it and earned the fee. Everyone wins except the wick." },
 ];
 
 export default function Home() {
@@ -54,8 +54,8 @@ export default function Home() {
         <section id="why" className="section problem" aria-labelledby="problem-title">
           <p className="kicker">The problem</p>
           <h2 id="problem-title" className="two-tone">
-            Stock perps grew from $15B to $250B a month in 2026.{" "}
-            <span>Their liquidations grew with them.</span>
+            Retail lost $344M to liquidations.{" "}
+            <span>We took it personally.</span>
           </h2>
           <ul className="stats">
             {STATS.map((s) => (
@@ -73,8 +73,8 @@ export default function Home() {
         <section id="product" className="section features" aria-labelledby="features-title">
           <p className="kicker">The product</p>
           <h2 id="features-title" className="two-tone">
-            One trade type.{" "}
-            <span>A moment, a side and a max loss. Everything else is our job.</span>
+            One trade. Two markets.{" "}
+            <span>Zero excuses.</span>
           </h2>
           <ul className="feature-cards">
             {FEATURES.map((f, i) => (
@@ -86,9 +86,9 @@ export default function Home() {
                 <h3>{f.t}</h3>
                 {!f.img && (
                   <div className="receipt" aria-hidden="true">
-                    <p className="receipt-top"><span className="mono">ORCL</span><span>Settled</span></p>
-                    <p className="receipt-amt mono">+83.20 <span>USDC</span></p>
-                    <p className="receipt-row"><span>Max loss</span><span className="mono">$50.00</span></p>
+                    <p className="receipt-top"><span className="mono">NVDA 10×</span><span>Liquidated</span></p>
+                    <p className="receipt-amt mono">+60.00 <span>USDC refund</span></p>
+                    <p className="receipt-row"><span>Worst case</span><span className="mono">$40.00</span></p>
                     <p className="receipt-row"><span>Sent to</span><span className="mono">7xKp…9fQa</span></p>
                   </div>
                 )}
@@ -103,7 +103,7 @@ export default function Home() {
         <div className="footer-top">
           <div className="footer-brand">
             <Wordmark />
-            <p>Earnings trades with a fixed max loss, settled on Solana.</p>
+            <p>Perps that pay you back. Settled on Solana.</p>
           </div>
           <nav aria-label="Product" className="footer-col">
             <p>Product</p>

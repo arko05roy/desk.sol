@@ -23,27 +23,27 @@ export function World() {
   return (
     <section ref={section} id="how" className="world" aria-labelledby="world-title">
       <div className="world-claim">
-        <h2 id="world-title">Trade earnings. Never get liquidated.</h2>
-        <p>Pick the event, the side and the most you can lose. We handle the rest.</p>
+        <h2 id="world-title">We fixed the worst part of perps.</h2>
+        <p>Liquidation used to be the end of your trade. On desk.sol it&rsquo;s a payout.</p>
       </div>
 
       <div className="pcards">
         <a href="#product" className="pcard pc-c">
-          <p className="pc-kicker">Pick the moment</p>
-          <h3>Trade the event, not the ticker.</h3>
-          <p className="pc-sub">Choose an upcoming earnings report and a side: Up or Down. That&rsquo;s the whole trade.</p>
+          <p className="pc-kicker">Perp + prediction</p>
+          <h3>Two markets. One click.</h3>
+          <p className="pc-sub">We open your Phoenix perp and its prediction market in the same transaction. Go find that anywhere else.</p>
           <span className="pc-go" aria-hidden="true">›</span>
         </a>
         <a href="#product" className="pcard pc-a">
-          <p className="pc-kicker">No liquidation</p>
-          <h3>Your loss is capped.</h3>
-          <p className="pc-sub">Pick the most you can lose. The position is sized so the earnings move can&rsquo;t close it.</p>
+          <p className="pc-kicker">Worst case</p>
+          <h3>We show you the bottom.</h3>
+          <p className="pc-sub">Your refund and its cost sit on the button before you sign. Other exchanges would rather you didn&rsquo;t ask.</p>
           <span className="pc-go" aria-hidden="true">›</span>
         </a>
         <a href="#product" className="pcard pc-b">
-          <p className="pc-kicker">Settles itself</p>
-          <h3>Ends with the event.</h3>
-          <p className="pc-sub">When the earnings window closes, USDC lands in your own wallet. Nothing left open.</p>
+          <p className="pc-kicker">Refunded</p>
+          <h3>Wiped out? We pay.</h3>
+          <p className="pc-sub">Price hits your level, the market resolves, USDC lands in your wallet. No claim form. No support ticket.</p>
           <span className="pc-go" aria-hidden="true">›</span>
         </a>
       </div>

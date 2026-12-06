@@ -497,3 +497,14 @@ body::before {
 .hero-sub { font-size: clamp(1.05rem, 1.3vw, 1.25rem); color: #f5f6ee; }
 .coin-word { white-space: nowrap; } .hero-foot { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } .hero-foot h1 { max-width: none; }
 .hero-foot h1 { font-size: clamp(2rem, 3.4vw, 3.5rem); }
+/* hero stock cycler: each name morphs in */
+.cycler { display: inline-block; }
+.cycler-item { display: inline-block; animation: cycler-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes cycler-in { from { opacity: 0; transform: translateY(0.35em); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@media (prefers-reduced-motion: reduce) { .cycler-item { animation: none; } }
+.hero-sub { font-size: clamp(1.25rem, 1.8vw, 1.7rem); line-height: 1.3; font-weight: 500; letter-spacing: -0.01em; }
+/* hero: headline and sub start on the same line; whole block sits higher */
+.hero-foot { align-items: start; bottom: clamp(56px, 10svh, 120px); }
+.hero-foot h1 { margin: 0; }
+.hero-side { padding-bottom: 0; }
+.hero-sub { margin: 0; }
