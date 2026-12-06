@@ -6,65 +6,47 @@
 
 ### Get liquidated. Get paid.
 
-Leverage on tokenized stocks. Every perp comes with a prediction market on its own liquidation.
+desk.sol puts a prediction market on your perp's liquidation. Go long Nvidia at 10×, and desk.sol
+buys you a market on your own wick. Get liquidated, and the market pays you back. Hold Tesla, and
+your shares sell that refund to other traders, earn on it, and double as margin for your own perp.
 
-`Solana` · `Phoenix perps` · `pm-AMM prediction markets` · `Anchor` · `devnet`
+Solana devnet · Phoenix prices · pm-AMM prediction markets · 59 markets · one signature
 
 </div>
 
 ---
 
-## Idea
+## The problem
 
-**The perp is your bet. The prediction market is your floor.**
+Perps take everything the moment a wick touches your liquidation price. Retail lost **$344M**
+that way on Hyperliquid's ten biggest markets in 2026. None of it came back.
 
-Perps gave traders leverage and nothing to land on. Prediction markets gave traders a capped
-loss and no leverage. desk.sol does what neither can alone: it puts the two in **one trade**.
+On tokenized-stock perps it's worse, because the wick comes while Nasdaq sleeps. In July, **one**
+off-hours SK hynix share liquidated **$57.4M** of longs in seconds. trade.xyz paid people back by
+hand and called it *"not a precedent."* Insurance funds exist so the exchange survives your
+liquidation. Nothing exists so that you do.
 
-You trade tokenized stocks with leverage on Phoenix perps. Next to your perp, desk.sol buys you
-a prediction market on one question: *"Will AMD touch $420.92 before the window ends?"* That
-level is your liquidation. YES costs a few cents. If a wick takes you out, the market resolves
-YES and the money lands in your wallet. You don't file a claim. Nobody approves it. Nobody can
-say no.
+Meanwhile the people holding those tokenized stocks earn about **2%** on them.
 
-And it can't miss. Before desk.sol sells you a refund, the router runs your perp's own
-liquidation math on-chain and checks that every price that could liquidate you resolves the market
-YES. If it can't, the trade doesn't happen. **Liquidated means touched. Touched means paid.**
+## The fix
 
-| NVDA Up 10×, $100 | Plain perp | desk.sol |
-|---|:---:|:---:|
-| **Worst case** | −$100 | **−$43**, shown before you sign |
+desk.sol makes the worst case part of the trade.
 
-The people selling those refunds are tokenized-stock holders, earning from a hedged vault. Their
-balance never sits idle: it backs other traders' worst case, and it's margin for their own perp.
-One balance that holds, earns, backs refunds and trades.
+| Loop | You do this | desk.sol does this |
+|---|---|---|
+| **Trade with a floor** | Go long NVDA 10× with $100 | Buys YES on *"Will NVDA touch your liquidation price?"* in the same transaction. Worst case: **−$43**, not −$100. |
+| **Get paid on the wick** | Nothing. You're asleep. | Price touches the level, you're liquidated, the market resolves YES, the money lands in your wallet. No claim, no approval. |
+| **Protect** | Tap **Protect** on a trade you already have | Reads your liquidation price on-chain and buys you its market. Your position stays yours. |
+| **This week** | Pick a side on "NVDA reports Wednesday" | Fixed max loss on the button. Settles itself. |
+| **Earn** | Deposit your TSLAx | Hedges it, sells the refunds, pays you the premiums plus funding *(backtest 52–95% APY, a model)*. |
+| **Trade from Earn** | Tap **Trade** on your vault, go long 5× | Lends you the margin against your Earn shares. **$0 USDC.** Your shares keep earning. |
 
----
+> **Liquidated means touched. Touched means paid.** The router checks on-chain that every price
+> that could liquidate you resolves the market YES, or the trade doesn't happen.
 
-## Problem
+**A full run on devnet** · AMD · 2026-12-06
 
-You were right about the trade. NVDA closed higher. But at 3 a.m., while Nasdaq slept, one thin
-print dragged the perp through your liquidation price, and by the time the market woke up your
-position was gone. Not reduced. **Gone.** Your margin went to the exchange, and you got a
-notification.
-
-That isn't a rare accident. It's how perps work:
-
-- **$344M** taken from retail by forced liquidations on Hyperliquid's ten biggest markets in 2026
-  (AFT). Not a dollar of it came back.
-- **One share.** That's all it took on trade.xyz in July: a single off-hours SK hynix print sent
-  the perp down ~18% and liquidated **$57.4M** of longs in seconds.
-- **"Not a precedent."** That's what trade.xyz said when it paid those traders back by hand. The
-  refund was a favor, and the favor came with a warning not to expect another.
-- **Insurance funds protect the exchange.** They exist so the venue survives your liquidation.
-  Nothing on any venue exists so that *you* do.
-
-Meanwhile the people holding tokenized stocks earn almost nothing: the average NVDAx holder has
-about **$519** sitting there at **~2%**. To trade it with leverage, they sell it, or wire USDC to
-someone else's app and start over.
-
-Traders lose everything to a wick nobody can see coming. Holders earn nothing on what they own.
-desk.sol fixes both with one trade.
+[Open 3×](https://explorer.solana.com/tx/Vhyv99JUi1bneofm2zcGsByTJriJdCXpRvoUuH1cuS3WjDwgAiMRVioaS1nA6x364SKJi2iEtX2MDfNZpZgM8pG?cluster=devnet) → [Protect, $0.28](https://explorer.solana.com/tx/57YbTZSVzDTcmxd3jf2ygtPkLoB4WJUkP3u6Ra9zXWGJZbMhCQsHabQAh8Ggn8YMSoj3FkMFtAPRRWnYihDpDMFy?cluster=devnet) → [Liquidated at $317.69](https://explorer.solana.com/tx/2kDaaaqTwuqF3LBCaWGBURedvRXCVUwjD95Us22FHtZFSu33PUbTEYBgLgd4HHbdZC1dUoaQrUFpbfu8PRnnhcTA?cluster=devnet) → [**Paid $11.98**](https://explorer.solana.com/tx/2nWvBjZZ5LrvzmwJxPyyoQ8TtFTwMdozP5nsBZiCToPSY2bgM3EjnUeTREdWRf8Jk568mzFic69T3GHu3tKmNhQj?cluster=devnet)
 
 ---
 
@@ -73,27 +55,6 @@ desk.sol fixes both with one trade.
 | **~543,000** | **~$607M** | **Sep 2026** | **Ondo · Backpack** |
 |:---:|:---:|:---:|:---:|
 | German retail traders using turbos: leverage with a known worst case (BaFin) | tokenized stocks on Solana, across ~1.89M holder addresses | Polymarket launches perps; Kalshi runs them as a separate account | already take tokenized stocks as margin. Phoenix: planned |
-
----
-
-## Features
-
-| Feature | |
-|---|---|
-| **Trade with the refund on** | Perp + prediction market, one signature, worst case on the button |
-| **Protect** | Add a refund to a trade you already have. Your position stays yours |
-| **59 Phoenix markets** | Nvidia, Tesla, AMD, gold, oil, FX. Live Phoenix price, every day |
-| **This week** | Earnings and macro moments. Pick a side, max loss on the button |
-| **Import from Phoenix** | See your live Phoenix perps and their liquidation prices *(read-only)* |
-| **Earn** | Deposit a tokenized stock. Hedged, sells the refunds, earns premiums + funding *(backtest 52–95% APY, a model)* |
-| **Trade from Earn** | Your Earn balance is your margin. Vault lends up to 85%. **$0 USDC.** Loss paid in your own shares |
-
-> **Liquidated means touched. Touched means paid.** The router checks on-chain that every price
-> that could liquidate you resolves the market YES, or the trade reverts.
-
-**A full run on devnet** · AMD · 2026-12-06
-
-[Open 3×](https://explorer.solana.com/tx/Vhyv99JUi1bneofm2zcGsByTJriJdCXpRvoUuH1cuS3WjDwgAiMRVioaS1nA6x364SKJi2iEtX2MDfNZpZgM8pG?cluster=devnet) → [Protect, $0.28](https://explorer.solana.com/tx/57YbTZSVzDTcmxd3jf2ygtPkLoB4WJUkP3u6Ra9zXWGJZbMhCQsHabQAh8Ggn8YMSoj3FkMFtAPRRWnYihDpDMFy?cluster=devnet) → [Liquidated at $317.69](https://explorer.solana.com/tx/2kDaaaqTwuqF3LBCaWGBURedvRXCVUwjD95Us22FHtZFSu33PUbTEYBgLgd4HHbdZC1dUoaQrUFpbfu8PRnnhcTA?cluster=devnet) → [**Paid $11.98**](https://explorer.solana.com/tx/2nWvBjZZ5LrvzmwJxPyyoQ8TtFTwMdozP5nsBZiCToPSY2bgM3EjnUeTREdWRf8Jk568mzFic69T3GHu3tKmNhQj?cluster=devnet)
 
 ---
 
