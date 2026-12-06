@@ -58,19 +58,56 @@ Real devnet run, 2026-12-06. **$0.28 in. $11.98 back.**
 
 ## Architecture
 
-```
- Phoenix API ── prices, markets, trader state ──┐
-                                                │
- frontend ──► api (quote, build) ──► desk_router ──► desk_perp_sim   (the perp, Phoenix-priced)
-                                         │
-                                         └─────────► pm-AMM          (the refund market)
-                                                        ▲
- desk_vault ── seeds refund markets ────────────────────┘
-     │  └──── hedge short + margin loans ──► desk_perp_sim
-     ▲
- desk_spot ── test tokenized stocks
+### A refunded trade
 
- workers ── price relay, market creator, resolver, claimers, invariant checker
+```mermaid
+sequenceDiagram
+    autonumber
+    actor T as Trader
+    participant R as desk_router
+    participant P as Perp, Phoenix-priced
+    participant M as pm-AMM touch market
+    participant W as Workers
+
+    T->>R: Protect (one signature)
+    R->>P: read position: margin, size, entry
+    R->>R: I2 check, liquidation price at or beyond level L
+    R->>M: buy YES with the premium into a program-owned escrow
+    Note over P: Price wicks through level L
+    P-->>T: position liquidated
+    W->>M: window ends, resolve YES (price touched L)
+    W->>R: claim_cover (permissionless)
+    R->>T: payout in USDC, no action from the trader
+```
+
+### Programs and services
+
+```mermaid
+flowchart LR
+    subgraph onchain["Solana devnet"]
+        router["desk_router: refunded trades, covers, I2"]
+        perpsim["desk_perp_sim: Phoenix-priced perps"]
+        pmamm["pm-AMM: touch markets"]
+        vault["desk_vault: hedged tokenized-stock vault"]
+        spot["desk_spot: test tokenized stocks"]
+    end
+    phoenix[("Phoenix API: prices, markets, trader state")]
+    api["api: quote, build, cover"]
+    workers["workers: relay, creator, resolver, claimers, invariants"]
+    web["frontend: Next.js"]
+
+    web --> api
+    api --> router
+    router --> perpsim
+    router --> pmamm
+    vault --> pmamm
+    vault --> perpsim
+    spot --> vault
+    phoenix --> workers
+    workers --> perpsim
+    workers --> pmamm
+    workers --> router
+    phoenix --> api
 ```
 
 | Layer | What it does |
