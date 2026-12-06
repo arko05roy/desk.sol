@@ -1163,3 +1163,193 @@ fn migrate_v1_vault() {
     e.tick();
     assert!(e.send(&[m], &[&a]).unwrap_err().contains("AlreadyMigrated"));
 }
+
+// ------------------------------------------------------------------ trade from Earn (margin.rs)
+
+impl Env {
+    fn mt(&self, u: &User, nonce: u64) -> (Pubkey, Pubkey, Pubkey) {
+        let t = pda(
+            &[b"mt", self.vault.as_ref(), u.kp.pubkey().as_ref(), &nonce.to_le_bytes()],
+            &VLT,
+        );
+        let pos = pda(&[b"position", t.as_ref(), &0u64.to_le_bytes()], &SIM);
+        (t, pos, ata(&t, &self.usdc, &TOKEN))
+    }
+
+    fn margin_open(
+        &mut self,
+        u: &User,
+        nonce: u64,
+        side: desk_perp_sim::Side,
+        margin: u64,
+        leverage_bps: u32,
+        pledge_shares: u64,
+        px: u64,
+    ) -> Result<u64, String> {
+        self.tick();
+        let post = self.post_ix(px);
+        let v = self.vault_state();
+        let (t, pos, tu) = self.mt(u, nonce);
+        let open = Instruction {
+            program_id: VLT,
+            accounts: acc::MarginOpen {
+                user: u.kp.pubkey(),
+                config: pda(&[b"config"], &VLT),
+                vault: self.vault,
+                sim_market: self.sim_market,
+                short_position: v.has_short.then_some(v.short_position),
+                tokens: self.tokens,
+                buffer: self.buffer,
+                usdc_mint: self.usdc,
+                depositor: pda(&[b"dep", self.vault.as_ref(), u.kp.pubkey().as_ref()], &VLT),
+                margin_trade: t,
+                trade_usdc: tu,
+                sim_config: pda(&[b"config"], &SIM),
+                sim_position: pos,
+                sim_vault: pda(&[b"vault"], &SIM),
+                sim_program: SIM,
+                token_program: TOKEN,
+                associated_token_program: ATA,
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: ix::MarginOpen {
+                args: desk_vault::MarginOpenArgs {
+                    nonce,
+                    side,
+                    margin,
+                    leverage_bps,
+                    pledge_shares,
+                },
+            }
+            .data(),
+        };
+        let (k, a) = (u.kp.insecure_clone(), self.admin.insecure_clone());
+        self.send(&[post, open], &[&k, &a])
+    }
+
+    fn margin_close_ix(&self, caller: Pubkey, u: &User, nonce: u64, settle: bool) -> Instruction {
+        let v = self.vault_state();
+        let (t, pos, tu) = self.mt(u, nonce);
+        Instruction {
+            program_id: VLT,
+            accounts: acc::MarginClose {
+                caller,
+                config: pda(&[b"config"], &VLT),
+                vault: self.vault,
+                sim_market: self.sim_market,
+                short_position: v.has_short.then_some(v.short_position),
+                tokens: self.tokens,
+                buffer: self.buffer,
+                usdc_mint: self.usdc,
+                depositor: pda(&[b"dep", self.vault.as_ref(), u.kp.pubkey().as_ref()], &VLT),
+                margin_trade: t,
+                trade_usdc: tu,
+                owner: u.kp.pubkey(),
+                owner_usdc: u.usdc,
+                sim_config: pda(&[b"config"], &SIM),
+                sim_position: pos,
+                sim_vault: pda(&[b"vault"], &SIM),
+                sim_program: SIM,
+                token_program: TOKEN,
+            }
+            .to_account_metas(None),
+            data: if settle {
+                ix::MarginSettle {}.data()
+            } else {
+                ix::MarginClose {}.data()
+            },
+        }
+    }
+}
+
+#[test]
+fn trade_from_earn() {
+    use desk_perp_sim::Side;
+    let mut e = Env::new();
+    let desk = e.user(2_000 * USDC);
+    let alice = e.user(1_000 * USDC);
+    e.user_op(&desk, ix::DepositUsdc { amount: 1_500 * USDC, min_shares: 1 }.data(), PX)
+        .unwrap();
+    e.buy(&alice, 1_000 * USDC, PX);
+    let held = e.t22_bal(&ata(&alice.kp.pubkey(), &e.mint, &TOKEN22));
+    e.user_op(&alice, ix::Deposit { amount: held, min_shares: 1 }.data(), PX)
+        .unwrap();
+    e.rebalance(PX);
+    let shares = e.depositor(&alice).shares;
+    let per_share = |e: &Env, px: u64| e.nav(px) as f64 / e.vault_state().total_shares as f64;
+
+    // Loan above 85% of the pledge is refused.
+    let err = e
+        .margin_open(&alice, 1, Side::Up, 200 * USDC, 50_000, shares / 5, PX)
+        .unwrap_err();
+    assert!(err.contains("PledgeTooSmall"), "{err}");
+
+    // 1) Long 5x, $200 margin, half her shares pledged. NAV unchanged by the loan.
+    let n0 = e.nav(PX);
+    let cu = e
+        .margin_open(&alice, 1, Side::Up, 200 * USDC, 50_000, shares / 2, PX)
+        .unwrap();
+    println!("margin_open: {cu} CU");
+    assert_eq!(e.depositor(&alice).shares, shares - shares / 2);
+    let lent = e.vault_state().seeded_out;
+    assert!(lent > 200 * USDC);
+    assert!((e.nav(PX) as i128 - n0 as i128).abs() <= 1);
+
+    // Price +10%: she closes, the loan goes back to the buffer, profit to her wallet.
+    let up = PX * 110 / 100;
+    e.tick();
+    let usdc0 = e.usdc_bal(&alice.usdc);
+    let post = e.post_ix(up);
+    let close = e.margin_close_ix(alice.kp.pubkey(), &alice, 1, false);
+    let (k, a) = (alice.kp.insecure_clone(), e.admin.insecure_clone());
+    let cu = e.send(&[post, close], &[&k, &a]).unwrap();
+    println!("margin_close: {cu} CU");
+    let profit = e.usdc_bal(&alice.usdc) - usdc0;
+    println!("profit {profit}");
+    assert!(profit > 90 * USDC && profit < 100 * USDC, "{profit}");
+    assert_eq!(e.depositor(&alice).shares, shares);
+    assert_eq!(e.vault_state().seeded_out, 0);
+    assert!(e.svm.get_account(&e.mt(&alice, 1).0).map_or(true, |a| a.lamports == 0));
+
+    // 2) Long 10x, then -15%: liquidated on the sim by a stranger; anyone settles.
+    //    The lost loan is paid by burning Alice's pledged shares, not by the desk.
+    e.rebalance(up);
+    let desk_shares = e.depositor(&desk).shares;
+    let desk_before = per_share(&e, up) * desk_shares as f64;
+    e.margin_open(&alice, 2, Side::Up, 100 * USDC, 100_000, shares / 2, up)
+        .unwrap();
+    let down = up * 85 / 100;
+    e.tick();
+    let (_, pos, tu) = e.mt(&alice, 2);
+    let stranger = e.user(0);
+    let post = e.post_ix(down);
+    let liq = Instruction {
+        program_id: SIM,
+        accounts: sim_acc::Settle {
+            signer: stranger.kp.pubkey(),
+            config: pda(&[b"config"], &SIM),
+            market: e.sim_market,
+            position: pos,
+            owner: e.mt(&alice, 2).0,
+            owner_token: tu,
+            vault: pda(&[b"vault"], &SIM),
+            mint: e.usdc,
+            oracle: None,
+            token_program: TOKEN,
+        }
+        .to_account_metas(None),
+        data: sim_ix::Liquidate {}.data(),
+    };
+    let settle = e.margin_close_ix(stranger.kp.pubkey(), &alice, 2, true);
+    let (s, a) = (stranger.kp.insecure_clone(), e.admin.insecure_clone());
+    e.send(&[post, liq, settle], &[&s, &a]).unwrap();
+    let after = e.depositor(&alice).shares;
+    println!("alice shares {shares} -> {after}");
+    assert!(after < shares && after > shares / 2);
+    assert_eq!(e.vault_state().seeded_out, 0);
+    let desk_after = per_share(&e, down) * desk_shares as f64;
+    println!("desk value {desk_before:.0} -> {desk_after:.0}");
+    // Desk is hedged and not on the hook for Alice's trade: within 0.5%.
+    assert!((desk_after - desk_before).abs() <= desk_before * 0.005);
+}

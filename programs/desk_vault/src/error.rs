@@ -42,6 +42,14 @@ pub enum VaultError {
     NotResolved,
     #[msg("Vault account already migrated")]
     AlreadyMigrated,
+    #[msg("Pledge more Earn shares: the margin loan can be at most 85% of their value")]
+    PledgeTooSmall,
+    #[msg("The vault can't lend that much margin right now")]
+    LendShort,
+    #[msg("Only the trade's owner can do this")]
+    NotOwner,
+    #[msg("The position is still open on the sim")]
+    PositionStillOpen,
     #[msg("Math overflow")]
     Overflow,
 }

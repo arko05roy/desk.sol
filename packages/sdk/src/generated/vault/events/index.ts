@@ -7,6 +7,8 @@
  */
 
 export * from "./fundingAccrued.js";
+export * from "./marginOpened.js";
+export * from "./marginSettled.js";
 export * from "./seedClosed.js";
 export * from "./seedMoved.js";
 export * from "./shortClosed.js";

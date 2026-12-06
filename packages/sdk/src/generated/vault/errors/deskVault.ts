@@ -55,8 +55,16 @@ export const DESK_VAULT_ERROR__PM_CALL_NOT_ALLOWED = 0x1781; // 6017
 export const DESK_VAULT_ERROR__NOT_RESOLVED = 0x1782; // 6018
 /** AlreadyMigrated: Vault account already migrated */
 export const DESK_VAULT_ERROR__ALREADY_MIGRATED = 0x1783; // 6019
+/** PledgeTooSmall: Pledge more Earn shares: the margin loan can be at most 85% of their value */
+export const DESK_VAULT_ERROR__PLEDGE_TOO_SMALL = 0x1784; // 6020
+/** LendShort: The vault can't lend that much margin right now */
+export const DESK_VAULT_ERROR__LEND_SHORT = 0x1785; // 6021
+/** NotOwner: Only the trade's owner can do this */
+export const DESK_VAULT_ERROR__NOT_OWNER = 0x1786; // 6022
+/** PositionStillOpen: The position is still open on the sim */
+export const DESK_VAULT_ERROR__POSITION_STILL_OPEN = 0x1787; // 6023
 /** Overflow: Math overflow */
-export const DESK_VAULT_ERROR__OVERFLOW = 0x1784; // 6020
+export const DESK_VAULT_ERROR__OVERFLOW = 0x1788; // 6024
 
 export type DeskVaultError =
   | typeof DESK_VAULT_ERROR__ACCOUNT_MISMATCH
@@ -64,15 +72,19 @@ export type DeskVaultError =
   | typeof DESK_VAULT_ERROR__BAD_PARAMS
   | typeof DESK_VAULT_ERROR__BUFFER_SHORT
   | typeof DESK_VAULT_ERROR__FUNDING_CAP
+  | typeof DESK_VAULT_ERROR__LEND_SHORT
   | typeof DESK_VAULT_ERROR__NO_PRICE
   | typeof DESK_VAULT_ERROR__NO_SHORT
   | typeof DESK_VAULT_ERROR__NOT_ADMIN
   | typeof DESK_VAULT_ERROR__NOT_ENOUGH_SHARES
   | typeof DESK_VAULT_ERROR__NOT_KEEPER
+  | typeof DESK_VAULT_ERROR__NOT_OWNER
   | typeof DESK_VAULT_ERROR__NOT_RESOLVED
   | typeof DESK_VAULT_ERROR__OVERFLOW
   | typeof DESK_VAULT_ERROR__PAUSED
+  | typeof DESK_VAULT_ERROR__PLEDGE_TOO_SMALL
   | typeof DESK_VAULT_ERROR__PM_CALL_NOT_ALLOWED
+  | typeof DESK_VAULT_ERROR__POSITION_STILL_OPEN
   | typeof DESK_VAULT_ERROR__SHORT_MISSING
   | typeof DESK_VAULT_ERROR__SHORT_OPEN
   | typeof DESK_VAULT_ERROR__SHORT_STILL_OPEN
@@ -89,15 +101,19 @@ if (process.env["NODE_ENV"] !== "production") {
     [DESK_VAULT_ERROR__BAD_PARAMS]: `Bad parameter`,
     [DESK_VAULT_ERROR__BUFFER_SHORT]: `The buffer can't pay the USDC part of this withdrawal right now`,
     [DESK_VAULT_ERROR__FUNDING_CAP]: `Funding above the per-call cap`,
+    [DESK_VAULT_ERROR__LEND_SHORT]: `The vault can't lend that much margin right now`,
     [DESK_VAULT_ERROR__NO_PRICE]: `Sim market has no fresh relayed price`,
     [DESK_VAULT_ERROR__NO_SHORT]: `No short is open`,
     [DESK_VAULT_ERROR__NOT_ADMIN]: `Only the admin can do this`,
     [DESK_VAULT_ERROR__NOT_ENOUGH_SHARES]: `Not enough shares`,
     [DESK_VAULT_ERROR__NOT_KEEPER]: `Only the keeper can do this`,
+    [DESK_VAULT_ERROR__NOT_OWNER]: `Only the trade's owner can do this`,
     [DESK_VAULT_ERROR__NOT_RESOLVED]: `The touch market isn't resolved yet`,
     [DESK_VAULT_ERROR__OVERFLOW]: `Math overflow`,
     [DESK_VAULT_ERROR__PAUSED]: `Deposits are paused`,
+    [DESK_VAULT_ERROR__PLEDGE_TOO_SMALL]: `Pledge more Earn shares: the margin loan can be at most 85% of their value`,
     [DESK_VAULT_ERROR__PM_CALL_NOT_ALLOWED]: `Not an allowed pm-AMM call`,
+    [DESK_VAULT_ERROR__POSITION_STILL_OPEN]: `The position is still open on the sim`,
     [DESK_VAULT_ERROR__SHORT_MISSING]: `The vault's short position must be passed`,
     [DESK_VAULT_ERROR__SHORT_OPEN]: `A short is already open`,
     [DESK_VAULT_ERROR__SHORT_STILL_OPEN]: `The short still exists on the sim`,

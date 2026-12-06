@@ -37,12 +37,15 @@ import {
 import {
   getConfigCodec,
   getDepositorCodec,
+  getMarginTradeCodec,
   getSeedRecordCodec,
   getVaultCodec,
   type Config,
   type ConfigArgs,
   type Depositor,
   type DepositorArgs,
+  type MarginTrade,
+  type MarginTradeArgs,
   type SeedRecord,
   type SeedRecordArgs,
   type Vault,
@@ -57,6 +60,9 @@ import {
   getDepositUsdcInstructionAsync,
   getInitConfigInstructionAsync,
   getInitVaultInstructionAsync,
+  getMarginCloseInstructionAsync,
+  getMarginOpenInstructionAsync,
+  getMarginSettleInstructionAsync,
   getMigrateVaultInstructionAsync,
   getOpenShortInstructionAsync,
   getPmLpInstructionAsync,
@@ -70,6 +76,9 @@ import {
   parseDepositUsdcInstruction,
   parseInitConfigInstruction,
   parseInitVaultInstruction,
+  parseMarginCloseInstruction,
+  parseMarginOpenInstruction,
+  parseMarginSettleInstruction,
   parseMigrateVaultInstruction,
   parseOpenShortInstruction,
   parsePmLpInstruction,
@@ -83,6 +92,9 @@ import {
   type DepositUsdcAsyncInput,
   type InitConfigAsyncInput,
   type InitVaultAsyncInput,
+  type MarginCloseAsyncInput,
+  type MarginOpenAsyncInput,
+  type MarginSettleAsyncInput,
   type MigrateVaultAsyncInput,
   type OpenShortAsyncInput,
   type ParsedAccrueFundingInstruction,
@@ -93,6 +105,9 @@ import {
   type ParsedDepositUsdcInstruction,
   type ParsedInitConfigInstruction,
   type ParsedInitVaultInstruction,
+  type ParsedMarginCloseInstruction,
+  type ParsedMarginOpenInstruction,
+  type ParsedMarginSettleInstruction,
   type ParsedMigrateVaultInstruction,
   type ParsedOpenShortInstruction,
   type ParsedPmLpInstruction,
@@ -102,7 +117,13 @@ import {
   type SetParamsAsyncInput,
   type WithdrawAsyncInput,
 } from "../instructions/index.js";
-import { findConfigPda, findDepositorPda, findLpPda, findRecordPda } from "../pdas/index.js";
+import {
+  findConfigPda,
+  findDepositorPda,
+  findLpPda,
+  findMarginCloseDepositorPda,
+  findRecordPda,
+} from "../pdas/index.js";
 
 export const DESK_VAULT_PROGRAM_ADDRESS =
   "HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy" as Address<"HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy">;
@@ -110,6 +131,7 @@ export const DESK_VAULT_PROGRAM_ADDRESS =
 export enum DeskVaultAccount {
   Config,
   Depositor,
+  MarginTrade,
   SeedRecord,
   Vault,
 }
@@ -144,6 +166,17 @@ export function identifyDeskVaultAccount(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([111, 114, 67, 145, 77, 173, 28, 243]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultAccount.MarginTrade;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([31, 149, 189, 11, 90, 67, 65, 128]),
       ),
       0,
@@ -170,6 +203,8 @@ export function identifyDeskVaultAccount(
 
 export enum DeskVaultEvent {
   FundingAccrued,
+  MarginOpened,
+  MarginSettled,
   SeedClosed,
   SeedMoved,
   ShortClosed,
@@ -191,6 +226,28 @@ export function identifyDeskVaultEvent(
     )
   ) {
     return DeskVaultEvent.FundingAccrued;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([188, 233, 131, 176, 196, 18, 168, 225]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultEvent.MarginOpened;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([91, 238, 193, 167, 24, 243, 119, 159]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultEvent.MarginSettled;
   }
   if (
     containsBytes(
@@ -259,6 +316,9 @@ export enum DeskVaultInstruction {
   DepositUsdc,
   InitConfig,
   InitVault,
+  MarginClose,
+  MarginOpen,
+  MarginSettle,
   MigrateVault,
   OpenShort,
   PmLp,
@@ -362,6 +422,39 @@ export function identifyDeskVaultInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([16, 157, 207, 151, 226, 225, 102, 242]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultInstruction.MarginClose;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([210, 17, 245, 24, 71, 223, 233, 135]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultInstruction.MarginOpen;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([187, 160, 4, 21, 70, 142, 62, 181]),
+      ),
+      0,
+    )
+  ) {
+    return DeskVaultInstruction.MarginSettle;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([139, 151, 25, 211, 120, 164, 24, 215]),
       ),
       0,
@@ -432,6 +525,11 @@ export type ParsedDeskVaultInstruction<
   | ({ instructionType: DeskVaultInstruction.DepositUsdc } & ParsedDepositUsdcInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.InitConfig } & ParsedInitConfigInstruction<TProgram>)
   | ({ instructionType: DeskVaultInstruction.InitVault } & ParsedInitVaultInstruction<TProgram>)
+  | ({ instructionType: DeskVaultInstruction.MarginClose } & ParsedMarginCloseInstruction<TProgram>)
+  | ({ instructionType: DeskVaultInstruction.MarginOpen } & ParsedMarginOpenInstruction<TProgram>)
+  | ({
+      instructionType: DeskVaultInstruction.MarginSettle;
+    } & ParsedMarginSettleInstruction<TProgram>)
   | ({
       instructionType: DeskVaultInstruction.MigrateVault;
     } & ParsedMigrateVaultInstruction<TProgram>)
@@ -501,6 +599,27 @@ export function parseDeskVaultInstruction<TProgram extends string>(
         ...parseInitVaultInstruction(instruction),
       };
     }
+    case DeskVaultInstruction.MarginClose: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskVaultInstruction.MarginClose,
+        ...parseMarginCloseInstruction(instruction),
+      };
+    }
+    case DeskVaultInstruction.MarginOpen: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskVaultInstruction.MarginOpen,
+        ...parseMarginOpenInstruction(instruction),
+      };
+    }
+    case DeskVaultInstruction.MarginSettle: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: DeskVaultInstruction.MarginSettle,
+        ...parseMarginSettleInstruction(instruction),
+      };
+    }
     case DeskVaultInstruction.MigrateVault: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -553,6 +672,8 @@ export type DeskVaultPlugin = {
 export type DeskVaultPluginAccounts = {
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
   depositor: ReturnType<typeof getDepositorCodec> & SelfFetchFunctions<DepositorArgs, Depositor>;
+  marginTrade: ReturnType<typeof getMarginTradeCodec> &
+    SelfFetchFunctions<MarginTradeArgs, MarginTrade>;
   seedRecord: ReturnType<typeof getSeedRecordCodec> &
     SelfFetchFunctions<SeedRecordArgs, SeedRecord>;
   vault: ReturnType<typeof getVaultCodec> & SelfFetchFunctions<VaultArgs, Vault>;
@@ -591,6 +712,18 @@ export type DeskVaultPluginInstructions = {
     input: InitVaultAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getInitVaultInstructionAsync> & SelfPlanAndSendFunctions;
+  marginClose: (
+    input: MarginCloseAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getMarginCloseInstructionAsync> & SelfPlanAndSendFunctions;
+  marginOpen: (
+    input: MarginOpenAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getMarginOpenInstructionAsync> & SelfPlanAndSendFunctions;
+  marginSettle: (
+    input: MarginSettleAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getMarginSettleInstructionAsync> & SelfPlanAndSendFunctions;
   migrateVault: (
     input: MigrateVaultAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -617,6 +750,7 @@ export type DeskVaultPluginPdas = {
   config: typeof findConfigPda;
   record: typeof findRecordPda;
   depositor: typeof findDepositorPda;
+  marginCloseDepositor: typeof findMarginCloseDepositorPda;
   lp: typeof findLpPda;
 };
 
@@ -635,6 +769,7 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
         accounts: {
           config: addSelfFetchFunctions(client, getConfigCodec()),
           depositor: addSelfFetchFunctions(client, getDepositorCodec()),
+          marginTrade: addSelfFetchFunctions(client, getMarginTradeCodec()),
           seedRecord: addSelfFetchFunctions(client, getSeedRecordCodec()),
           vault: addSelfFetchFunctions(client, getVaultCodec()),
         },
@@ -695,6 +830,27 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),
+          marginClose: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getMarginCloseInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          marginOpen: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getMarginOpenInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          marginSettle: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getMarginSettleInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
           migrateVault: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -740,6 +896,10 @@ export function deskVaultProgram(config: { programAddress?: Address | HasAddress
             }),
           depositor: (seeds, pdaConfig) =>
             findDepositorPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
+          marginCloseDepositor: (seeds, pdaConfig) =>
+            findMarginCloseDepositorPda(seeds, {
               programAddress: pdaConfig?.programAddress ?? config.programAddress,
             }),
           lp: (seeds, pdaConfig) =>

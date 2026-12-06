@@ -76,3 +76,17 @@ Winners (Colosseum, prior notes): consumer prediction 4/4 · group/social tradin
 New searches: 4 web (running total 68). Hackathon opened 2026-12-01, ~$51k, closes 2026-12-08, judging to 12-15; Phoenix + World on panel, Solflare role unclear (solanacompass). Phoenix 24h vol $28.5M (DefiLlama 2026-12-01), ~29+ equity perps. Perp "insurance funds" protect the protocol, not the trader (search 2026-12-06) -> no trader-side liquidation refund found.
 Decision: lead with refund-if-liquidated = perp (Phoenix) + prediction market (pm-AMM) in one tx. Stocks/Earn reframed as "who pays the refund" (underwriters), not a separate stock product. Earnings moments = demo extra or cut.
 10-sec: "desk.sol lets you trade stocks with leverage on Phoenix, and if a wick liquidates you, you get refunded. The refund is a prediction market on your liquidation price, and stock holders earn yield by backing it."
+
+## 2026-12-07 New question (user): use deposited Earn vault positions to go long/short? Track: startup. Target: same SF hackathon, "only if it makes sense".
+Round 1c (4 web; running total 72)
+- Vault = tokens + short perp (delta-neutral, nav.rs) → share ≈ yield-bearing dollar, not a stock.
+- Precedent: Drift accepts syrupUSDC as margin, yield keeps running (Blockworks). Synthetix announced sUSDe multi-collateral margin [status unverified]. Ondo Perps + Backpack (17 names) take stocks as margin; Phoenix: SOL (80%), cbBTC; stock collateral PLANS only.
+- No incident found of basis-vault shares as collateral depegging; NY Fed 2026 on USDe unwind loop = closest risk.
+- Key observation: long = drop your slice's hedge (you already own the stock); short = add more short. No new collateral system needed.
+Picks: shares-as-margin · hedge dial · yield pays the cover.
+Round 2c (4 web; running total 76)
+- HL portfolio margin (spot+perp netted, one maintenance ratio) beta 2026-06-25, BTC/HYPE only, <$25M accounts [secondary sources].
+- JLP as lending collateral: 85% LTV / 90% liq threshold (Jupiter risk report 2026-04-30). Chaos Labs: perp MM vaults ≠ cash, haircut conservatively.
+- Hedge dial: no product lets users pick their own hedge ratio (Kvants = manager-driven 2%/100%); Jupiter JLP delta-neutral vault reduce-only (deprecated). Morpho AlphaUSDC "delta-neutral" froze $18M Jun 2026.
+- Yield-funded protection on Solana: Cega (knock-in barrier vaults), Exponent tranching; none tied to perps liquidation.
+Step 4 (user): ideas. Ideas v3 (chat): #1 hedge dial (trade from Earn balance) · #2 Earn balance as margin (~85%) · #3 funding pays the cover. Recommended submission = #1 + #3 merged. Strict top-3 win-evidence gate: none pass (new organizer, no repeated-shape history) — flagged.

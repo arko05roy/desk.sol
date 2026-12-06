@@ -50,6 +50,24 @@ pub fn short_value(
     nav::short_value(&s, mark).ok_or_else(|| error!(VaultError::Overflow))
 }
 
+/// (mark, NAV) now. `buffer` is the buffer's balance; `seeded_out` (USDC out at cost: refund
+/// seeds and margin loans) is added here.
+pub fn nav_now(
+    cfg: &Config,
+    v: &Vault,
+    m: &SimMarket,
+    short: Option<&SimPosition>,
+    short_key: Option<Pubkey>,
+    tokens: u64,
+    buffer: u64,
+) -> Result<(u64, u64)> {
+    let mark = load_mark(cfg, m, Clock::get()?.unix_timestamp)?;
+    let s = short_value(v, short, short_key, m, mark)?;
+    let b = buffer.checked_add(v.seeded_out).ok_or(VaultError::Overflow)?;
+    let n = nav::nav(tokens, b, s, mark).ok_or(VaultError::Overflow)?;
+    Ok((mark, n))
+}
+
 #[event]
 pub struct VaultFlow {
     pub vault: Pubkey,
@@ -116,27 +134,16 @@ pub struct UserOp<'info> {
 impl<'info> UserOp<'info> {
     /// (mark, nav) before this operation.
     fn value(&self) -> Result<(u64, u64)> {
-        let now = Clock::get()?.unix_timestamp;
-        let mark = load_mark(&self.config, &self.sim_market, now)?;
         let sp = self.short_position.as_ref();
-        let short = short_value(
+        nav_now(
+            &self.config,
             &self.vault,
+            &self.sim_market,
             sp.map(|p| &***p),
             sp.map(|p| p.key()),
-            &self.sim_market,
-            mark,
-        )?;
-        let n = nav::nav(
             self.tokens.amount,
-            self.buffer
-                .amount
-                .checked_add(self.vault.seeded_out)
-                .ok_or(VaultError::Overflow)?,
-            short,
-            mark,
+            self.buffer.amount,
         )
-        .ok_or(VaultError::Overflow)?;
-        Ok((mark, n))
     }
 
     fn touch_depositor(&mut self, bump: u8) {

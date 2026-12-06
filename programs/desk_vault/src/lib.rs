@@ -12,6 +12,7 @@
 pub mod admin;
 pub mod error;
 pub mod keeper;
+pub mod margin;
 pub mod nav;
 pub mod refund;
 pub mod state;
@@ -21,6 +22,7 @@ use anchor_lang::prelude::*;
 
 pub use admin::*;
 pub use keeper::*;
+pub use margin::*;
 pub use refund::*;
 pub use state::*;
 pub use user::*;
@@ -55,6 +57,21 @@ pub mod desk_vault {
 
     pub fn withdraw(ctx: Context<UserOp>, shares: u64, min_value: u64) -> Result<()> {
         user::handle_withdraw(ctx, shares, min_value)
+    }
+
+    /// Trade from Earn: pledge shares, the vault lends the margin for one isolated position.
+    pub fn margin_open(ctx: Context<MarginOpen>, args: MarginOpenArgs) -> Result<()> {
+        margin::handle_margin_open(ctx, args)
+    }
+
+    /// Owner closes a trade from Earn; the payout repays the loan, then profit or burned shares.
+    pub fn margin_close(ctx: Context<MarginClose>) -> Result<()> {
+        margin::handle_margin_close(ctx)
+    }
+
+    /// Anyone settles a trade from Earn the sim already closed (liquidated).
+    pub fn margin_settle(ctx: Context<MarginClose>) -> Result<()> {
+        margin::handle_margin_settle(ctx)
     }
 
     pub fn open_short(ctx: Context<Hedge>, nonce: u64) -> Result<()> {

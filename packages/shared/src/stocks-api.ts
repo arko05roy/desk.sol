@@ -226,3 +226,79 @@ export const EarnBuildResponse = z
   })
   .meta({ id: "EarnBuildResponse" });
 export type EarnBuildResponse = z.infer<typeof EarnBuildResponse>;
+
+// ---------------------------------------------------------------- trade from Earn (desk_vault margin.rs)
+
+/** Loan ≤ this share of the pledged Earn shares' value (`MARGIN_LTV_BPS`). */
+export const MARGIN_LTV_BPS = 8_500;
+const signedUnits = z.string().regex(/^-?\d+$/);
+
+export const MarginBuildRequest = z
+  .object({
+    symbol: Symbol,
+    user: Pubkey,
+    side: z.enum(["UP", "DOWN"]),
+    /** Margin, USDC base units. */
+    margin: baseUnits,
+    /** 1–max leverage of the market, e.g. 5 = 5x. */
+    leverage: z.number().min(1).max(50),
+    preview: z.boolean().optional(),
+  })
+  .meta({ id: "MarginBuildRequest" });
+export type MarginBuildRequest = z.infer<typeof MarginBuildRequest>;
+
+export const MarginBuildResponse = z
+  .object({
+    symbol: Symbol,
+    side: z.enum(["UP", "DOWN"]),
+    margin: baseUnits,
+    notional: baseUnits,
+    /** Open fee, and the loan (margin + fee) the vault lends. */
+    fee: baseUnits,
+    loan: baseUnits,
+    /** Earn shares locked for this trade and their value now. */
+    pledgeShares: baseUnits,
+    pledgeValue: baseUnits,
+    /** Your whole Earn position's value, and the most margin it can back at this leverage. */
+    earnValue: baseUnits,
+    maxMargin: baseUnits,
+    entry: z.number().nullable(),
+    liqPrice: z.number().nullable(),
+    /** What you'd lose at most: the pledged shares worth the loan. */
+    maxLoss: baseUnits,
+    tradable: z.boolean(),
+    reason: z.string().nullable(),
+    tx: z.string().nullable(),
+  })
+  .meta({ id: "MarginBuildResponse" });
+export type MarginBuildResponse = z.infer<typeof MarginBuildResponse>;
+
+export const MarginTradeView = z
+  .object({
+    address: Pubkey,
+    symbol: Symbol,
+    ticker: z.string(),
+    side: z.enum(["UP", "DOWN"]),
+    margin: baseUnits,
+    leverage: z.number(),
+    notional: baseUnits,
+    loan: baseUnits,
+    pledgeShares: baseUnits,
+    pledgeValue: baseUnits,
+    entry: z.number(),
+    mark: z.number().nullable(),
+    liqPrice: z.number().nullable(),
+    /** Unrealised P&L after the close fee, USDC base units, signed. */
+    pnl: signedUnits,
+    /** false once the sim closed it (liquidated): settle to get the rest of your shares back. */
+    live: z.boolean(),
+    openedAt: z.iso.datetime(),
+  })
+  .meta({ id: "MarginTradeView" });
+export type MarginTradeView = z.infer<typeof MarginTradeView>;
+
+export const MarginList = z.object({ trades: z.array(MarginTradeView) }).meta({ id: "MarginList" });
+export type MarginList = z.infer<typeof MarginList>;
+
+export const MarginCloseRequest = z.object({ user: Pubkey, trade: Pubkey }).meta({ id: "MarginCloseRequest" });
+export type MarginCloseRequest = z.infer<typeof MarginCloseRequest>;

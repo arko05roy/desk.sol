@@ -17,6 +17,7 @@ import { brandHi, brandTheme } from "@/lib/brand-theme";
 import { ShaderImage, type ShaderHandle } from "@/components/ShaderImage";
 import { reducedMotion } from "@/components/motion";
 import { CandleChart } from "./CandleChart";
+import { EarnTrade } from "./EarnTrade";
 import { StockChart, historyOf } from "./StockChart";
 import { FundingChart } from "./FundingChart";
 import { News, type CompanyData } from "./Company";
@@ -595,6 +596,7 @@ function EarnCard({
     have > ZERO || !earning ? "DEPOSIT" : "WITHDRAW",
   );
   const [pct, setPct] = useState<number>(100);
+  const [trade, setTrade] = useState(false);
   const [preview, setPreview] = useState<{ key: string; r: EarnBuildResponse } | null>(null);
   const [pErr, setPErr] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
@@ -653,15 +655,15 @@ function EarnCard({
     <Glass
       symbol={v.symbol}
       px={s.price}
-      title={action === "DEPOSIT" ? `Earn with ${s.ticker}` : `Withdraw ${s.ticker}`}
+      title={trade ? `Trade ${v.symbol} from Earn` : action === "DEPOSIT" ? `Earn with ${s.ticker}` : `Withdraw ${s.ticker}`}
       sub={`${v.ticker} vault · funding ${apr(v.fundingNowApr)} now`}
     >
-      <div className="sides" role="group" aria-label="Earn or withdraw">
+      <div className="sides sides-3" role="group" aria-label="Earn, withdraw or trade">
         <button
           type="button"
           className="side"
-          aria-pressed={action === "DEPOSIT"}
-          onClick={() => (setAction("DEPOSIT"), setPct(100))}
+          aria-pressed={!trade && action === "DEPOSIT"}
+          onClick={() => (setTrade(false), setAction("DEPOSIT"), setPct(100))}
         >
           Earn
           <small>Put {s.ticker} to work</small>
@@ -669,13 +671,22 @@ function EarnCard({
         <button
           type="button"
           className="side"
-          aria-pressed={action === "WITHDRAW"}
-          onClick={() => (setAction("WITHDRAW"), setPct(100))}
+          aria-pressed={!trade && action === "WITHDRAW"}
+          onClick={() => (setTrade(false), setAction("WITHDRAW"), setPct(100))}
         >
           Withdraw
           <small>{v.you ? `${usdBase(v.you.value)} earning` : "Nothing earning yet"}</small>
         </button>
+        <button type="button" className="side" aria-pressed={trade} onClick={() => setTrade(true)}>
+          Trade
+          <small>Long or short</small>
+        </button>
       </div>
+
+      {trade ? (
+        <EarnTrade v={v} s={s} onDone={onDone} />
+      ) : (
+        <>
 
       <div className="field">
         <div className="field-row">
@@ -766,6 +777,8 @@ function EarnCard({
           ? "Withdraw any time. Heavy refund days can mean you earn less, or lose some."
           : "Your own tokens come back first. Earnings come as USDC; a loss comes out of the tokens."}
       </p>
+        </>
+      )}
 
       <VaultPicker
         open={picker}

@@ -23,6 +23,7 @@ import { EarnBuildRequest, S5_APY, VAULT_DEFAULTS, type EarnBuildResponse, type 
 import type { Deps } from "../deps.js";
 import { countryOf } from "./trades.js";
 import { userTx } from "./hours.js";
+import { marginRoutes } from "./margin.js";
 
 const programAddress = address(process.env.DESK_VAULT_PROGRAM_ID || VAULT_DEFAULTS.programId);
 const TOKEN = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -72,12 +73,14 @@ function cachedBy<T>(ttlMs: number, load: (k: string) => Promise<T>) {
 const pricesSoon = (deps: Deps) =>
   deps.prices.ageS() < 120 ? (void deps.prices.ensureFresh().catch(() => {}), Promise.resolve()) : deps.prices.ensureFresh().catch(() => {});
 
-interface Live {
+export interface Live {
   v: Omit<vault.Vault, "symbol"> & { address: Address; symbol: string };
   tokens: bigint;
   buffer: bigint;
   short: sim.SimPosition | null;
 }
+
+export type EarnReads = ReturnType<typeof reads>;
 
 function reads(deps: Deps) {
   const config = cached(30_000, async () => (await vault.fetchConfig(deps.chain.rpc, (await vault.findConfigPda({ programAddress }))[0])).data);
@@ -247,6 +250,8 @@ export async function earnRoutes(app: FastifyInstance, deps: Deps) {
       return reply.code(503).send({ error: "Funding history isn't available right now." });
     }
   });
+
+  await marginRoutes(app, deps, r);
 
   app.post("/earn/build", async (req, reply) => {
     const body = EarnBuildRequest.safeParse(req.body);

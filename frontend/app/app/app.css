@@ -326,6 +326,7 @@
 .glass .abtn-line { border-radius: 13px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px rgb(255 255 255 / 0.18); }
 .glass .qmeta, .glass .fine2, .glass .qrow .k span, .glass .side small, .glass .label, .glass .dl dt, .glass .dl .note-line { color: #c3c7bb; }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sides-3 { grid-template-columns: repeat(3, 1fr); }
 .side { min-height: 64px; display: grid; place-content: center; gap: 2px; border: 0; border-radius: 10px; cursor: pointer; font: 500 1.15rem var(--font-sans); color: var(--paper-2); background: rgb(231 233 214 / 0.04); box-shadow: inset 0 0 0 1px var(--line); transition: background-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, transform 0.12s ease; }
 .side small { font-size: 0.76rem; font-weight: 400; color: var(--ash); }
 .side:active { transform: scale(0.98); }
@@ -1702,3 +1703,12 @@ button.imp-row:focus-visible { outline: 2px solid #ffa548; outline-offset: -2px;
 .pxm-det-h h3 .pxm-sidepill { align-self: center; padding: 4px 10px; border-radius: 999px; font: 500 0.8rem var(--font-mono); }
 .pxm-sidepill.is-long { background: rgb(61 220 151 / 0.12); color: #3ddc97; box-shadow: inset 0 0 0 1px rgb(61 220 151 / 0.35); }
 .pxm-sidepill.is-short { background: rgb(255 92 92 / 0.12); color: #ff7a7a; box-shadow: inset 0 0 0 1px rgb(255 92 92 / 0.35); }
+
+/* Trade from Earn (EarnTrade.tsx) */
+.et-levs { justify-content: flex-start; gap: 6px; }
+.et-levs button { padding: 6px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.et-levs button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--brand-hi, var(--paper)); }
+.et-open { display: grid; gap: 8px; margin-top: 18px; }
+.et-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.et-row > div { display: grid; gap: 2px; }
+.et-row small { font-size: 0.76rem; color: var(--ash); }

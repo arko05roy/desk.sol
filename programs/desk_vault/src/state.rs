@@ -73,7 +73,8 @@ pub struct Vault {
     pub bump: u8,
     pub tokens_bump: u8,
     pub buffer_bump: u8,
-    /// S3: USDC sitting in touch markets this vault seeded, at cost, not yet returned.
+    /// S3: USDC out at cost and not yet returned: touch-market seeds, and margin loans to
+    /// trades from Earn (`margin.rs`).
     /// Counted in NAV so shares stay fair while a seed is out.
     pub seeded_out: u64,
 }
