@@ -153,21 +153,6 @@ flowchart LR
 against the rule), hour/refund/**cover** claimers, keeper closes, and an invariant checker that
 recomputes I1–I3 and the vault's books every tick.
 
-### Why Solana
-
-This product is **atomic composability** made concrete: a perp position, an outcome-market buy
-and a safety check that reads one program's state to authorize a trade on another, **in one
-transaction**, or nothing happens.
-
-- **One signature.** Open a perp and buy its liquidation market together. If either leg or the
-  I2 check fails, both revert.
-- **Programs read each other's state.** `protect_position` reads a perp position's margin,
-  size and entry directly from the perp program's account. No oracle, no off-chain attestation.
-- **Fast markets.** Refund windows are minutes-to-hours long; pm-AMM was designed for exactly
-  these short-lived outcome markets.
-- **Prices from Phoenix.** Markets settle on the same Phoenix mark the perp uses, relayed
-  on-chain every few seconds.
-
 ---
 
 ## Repo map
@@ -223,34 +208,8 @@ API=http://localhost:8788 SYMBOL=AMD LEV=3 pnpm --filter @desk/workers exec tsx 
 
 ---
 
-## Honest limits
-
-- **Devnet, test USDC.** Phoenix has no devnet, so perps run on a simulator priced by the live
-  Phoenix feed. Real Phoenix positions are shown read-only until mainnet routing.
-- **The refund is a share of margin** (60% by default), not your whole loss. The worst case is
-  shown before you sign.
-- **A touch pays even without a liquidation.** The market asks "did price touch the level?",
-  so if price touches it and recovers, you still get paid.
-- **Windows end.** A refund covers one window (minutes to 4 hours); it doesn't renew yet.
-- **Trading from Earn has one tail risk.** If the hedge itself fails or price gaps more than 15%
-  while a trade is open, the locked shares can be worth less than the loan. The vault eats the
-  gap and logs it on-chain as `bad_debt`. A liquidated trade is settled by tapping **Settle**
-  (no keeper does it yet).
-
----
-
-## What's next
-
-- **Mainnet Phoenix routing:** protect real Phoenix positions in Solflare, the Phoenix app or anywhere else.
-- **Rolling cover** that renews itself window after window.
-- **Saved before liquidation:** a level set just above liquidation, with the payout topping up
-  margin in the same transaction, so the wick never closes the trade.
-- **Open liquidation markets** anyone can trade, so speculators fund other traders' cover.
-
----
-
 <div align="center">
 
-**desk.sol** · Perps that pay you back. Settled on Solana.
+**desk.sol** · Get liquidated. Get paid.
 
 </div>
