@@ -750,12 +750,15 @@ body:has(.app) { --gutter: 0px; }
 /* ─── Earn (holder vault) ─── */
 .ev-switch { width: max-content; }
 .ev-top { display: flex; justify-content: flex-end; padding: 20px 0 16px; }
+/* Earn banner: reader-wave.jpg. Subject (reader + waves) sits centre-right; copy on the left, shaded. */
+.el-hero { height: clamp(320px, 42vh, 420px); margin: clamp(20px, 3vh, 32px) 0 24px; }
+.el-hero::after { background: linear-gradient(90deg, rgb(8 12 18 / 0.78) 0%, rgb(8 12 18 / 0.45) 38%, transparent 62%), linear-gradient(to top, rgb(8 12 18 / 0.7), transparent 45%); }
+.el-hero .next-in { grid-template-rows: 1fr auto auto; }
+.el-hero-h { max-width: 15ch; font-size: clamp(2rem, 3.6vw, 3.2rem); }
+.el-hero-p { max-width: 46ch; margin: 12px 0 0; color: rgb(245 246 238 / 0.85); text-shadow: 0 1px 12px rgb(0 0 0 / 0.4); }
+.el-hero-tk { margin-left: 8px; font-size: 0.8rem; color: rgb(245 246 238 / 0.7); letter-spacing: 0; }
+.el-hero-sk { background: rgb(245 246 238 / 0.18); }
 /* Earn: list of vaults (cards grouped by asset class), then one vault's page. */
-.el-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; flex-wrap: wrap; padding: clamp(28px, 5vh, 48px) 0 28px; }
-.el-head h1 { font-size: clamp(2rem, 3.2vw, 2.75rem); font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
-.el-head p { margin-top: 10px; max-width: 60ch; }
-.el-total { display: grid; gap: 6px; justify-items: end; }
-.el-total .num { font-size: clamp(1.6rem, 2.6vw, 2.3rem); letter-spacing: -0.03em; line-height: 1; }
 .el-bar { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
 .el-bar-l, .el-bar-r { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .el-bar-r { margin-left: auto; min-width: 0; }

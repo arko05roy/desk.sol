@@ -13,6 +13,8 @@ import { assetName } from "./hour-ui";
 import { brandColor, Ticker } from "./moment-ui";
 import { ATTEST, Glass } from "./TradeSheet";
 import { brandHi, brandTheme } from "@/lib/brand-theme";
+import { ShaderImage, type ShaderHandle } from "@/components/ShaderImage";
+import { reducedMotion } from "@/components/motion";
 import { CandleChart } from "./CandleChart";
 import { StockChart, historyOf } from "./StockChart";
 import { FundingChart } from "./FundingChart";
@@ -96,6 +98,67 @@ export function EarnView({
   );
 }
 
+// ─── banner ──────────────────────────────────────────────────────────────────────────────
+
+/** The reader under the colour waves, resolving out of the dot matrix like the Trade lead card. */
+function EarnBanner({ vaults, totalUsd }: { vaults: EarnVault[]; totalUsd: string | null }) {
+  const shader = useRef<ShaderHandle>(null);
+  useEffect(() => {
+    if (reducedMotion()) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / 2200);
+      shader.current?.setProgress(1 - (1 - p) ** 3);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const best = vaults.reduce<EarnVault | null>(
+    (b, x) => (x.fundingNowApr !== null && (!b || x.fundingNowApr > (b.fundingNowApr ?? -Infinity)) ? x : b),
+    null,
+  );
+  return (
+    <section className="next el-hero" aria-label="Earn">
+      <ShaderImage ref={shader} src="/brand/reader-wave.jpg" mode={1} focus={[0.5, 0.62]} initial={reducedMotion() ? 1 : 0} />
+      <div className="next-in">
+        <div />
+        <div>
+          <h1 className="next-h el-hero-h">Earn on the stocks you hold.</h1>
+          <p className="el-hero-p">
+            Deposit a stock token. The vault hedges its price on Phoenix, and you earn the funding
+            plus the refund costs traders pay.
+          </p>
+        </div>
+        <div className="next-foot">
+          <div className="next-stats">
+            <div>
+              <span className="label">Total deposits</span>
+              {totalUsd === null ? (
+                <span className="sk el-hero-sk" style={{ width: 90, height: 28 }} />
+              ) : (
+                <span className="num v">{usdBase(totalUsd)}</span>
+              )}
+            </div>
+            <div>
+              <span className="label">Vaults</span>
+              <span className="num v">{vaults.length || "–"}</span>
+            </div>
+            <div>
+              <span className="label">Best funding now</span>
+              <span className="num v">
+                {best ? `${((best.fundingNowApr ?? 0) * 100).toFixed(1)}%` : "–"}
+                {best && <small className="el-hero-tk">{best.ticker}</small>}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // ─── list of vaults ──────────────────────────────────────────────────────────────────────
 
 function VaultList({
@@ -155,23 +218,7 @@ function VaultList({
 
   return (
     <>
-      <header className="el-head">
-        <div>
-          <h1>Earn</h1>
-          <p className="dim">
-            Deposit a stock token. The vault hedges its price and earns funding plus the refund
-            costs traders pay.
-          </p>
-        </div>
-        <div className="el-total">
-          <span className="dim">Total deposits</span>
-          {loading ? (
-            <span className="sk" style={{ width: 120, height: 34 }} />
-          ) : (
-            <span className="num">{usdBase(totalUsd)}</span>
-          )}
-        </div>
-      </header>
+      <EarnBanner vaults={vaults} totalUsd={totalUsd} />
 
       <div className="el-bar">
         <div className="el-bar-l">
@@ -336,15 +383,25 @@ function VaultCard({ v, held, onOpen }: { v: EarnVault; held: bigint; onOpen: (s
       </span>
       <span className="el-rows">
         <span>
-          <span className="dim">Total deposits</span>
-          <span className="num">
-            {BigInt(v.tokens) > ZERO ? `${fmtTokens(v.tokens)} ${v.ticker}` : "–"}
-          </span>
+          <span className="dim">Price</span>
+          <span className="num">{v.price !== null ? price(v.price) : "n/a"}</span>
         </span>
+        {BigInt(v.tokensUsd) > ZERO && (
+          <span>
+            <span className="dim">Deposits</span>
+            <span className="num">{usdBase(v.tokensUsd)}</span>
+          </span>
+        )}
         <span>
-          <span className="dim">You</span>
-          <span className="num">
-            {v.you ? usdBase(v.you.value) : held > ZERO ? `${fmtTokens(held)} held` : "–"}
+          <span className="dim">{v.you ? "You" : held > ZERO ? "You hold" : "$1,000 earns"}</span>
+          <span className={`num ${!v.you && held === ZERO && f !== null ? (f < 0 ? "down" : "up") : ""}`}>
+            {v.you
+              ? usdBase(v.you.value)
+              : held > ZERO
+                ? `${fmtTokens(held)} ${v.ticker}`
+                : f !== null
+                  ? `${f < 0 ? "-" : "+"}$${Math.abs(f * 1000).toFixed(0)}/yr`
+                  : "n/a"}
           </span>
         </span>
       </span>
