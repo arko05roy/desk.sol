@@ -8,22 +8,14 @@ desk.sol is a perps app on Solana where every trade can come with a prediction m
 
 > **desk.sol is a perpetual futures app on Solana that pays you back when you get liquidated.**
 
----
-
 ### How it works
 
-| Step | What happens |
-|:---:|---|
-| **1** | You open a perp, e.g. **long NVDA at 10×** |
-| **2** | In the same transaction, desk.sol buys YES on *"Will price touch your liquidation level?"* |
-| **3a** | Price never gets there → your trade carries on. The refund cost a few cents. |
-| **3b** | A wick liquidates you → the market resolves **YES** → money lands in your wallet |
+1. You open a perp, e.g. **long NVDA at 10×**.
+2. In the same transaction, desk.sol buys YES on *"Will price touch your liquidation level?"*
+3. Price never gets there → your trade carries on. The refund cost a few cents.
+4. A wick liquidates you → the market resolves **YES** → money lands in your wallet. **No claim, no approval.**
 
-- **No claim.** Nobody has to approve it.
-- **Can't miss.** Before selling a refund, desk.sol checks on-chain that every price that could liquidate you also resolves the market YES. Otherwise the trade doesn't go through.
-- **Protect.** Add a refund to a trade you already have, in one tap.
-
-### Worst case, before you sign
+Before selling a refund, desk.sol checks on-chain that every price that could liquidate you also resolves the market YES. If not, the trade doesn't go through.
 
 | $100 at 10× | Plain perp | desk.sol |
 |---|:---:|:---:|
@@ -32,30 +24,21 @@ desk.sol is a perps app on Solana where every trade can come with a prediction m
 | Refund cost | — | −$3 |
 | **Worst case** | **−$100** | **−$43** |
 
----
+### What you can do
 
-### Who's on the other side
-
-| | Tokenized-stock holders (TSLAx, NVDAx…) |
-|---|---|
-| **Deposit** | Into desk.sol's **Earn** vault |
-| **Hedged** | The vault shorts the same amount, so price moves cancel out |
-| **Earn** | Refund premiums + funding |
-| **Trade** | Their Earn balance is their margin: lock part of it, go long or short, **$0 USDC** |
-
----
+- **Trade with the refund on**: perp + prediction market, one signature, worst case on the button
+- **Protect**: add a refund to a trade you already have, in one tap
+- **Import from Phoenix**: paste your wallet and see your live Phoenix perps with their liquidation prices
+- **Earn**: deposit tokenized stocks (TSLAx, NVDAx…). The vault hedges them, sells the refunds, and pays holders the premiums plus funding
+- **Trade from Earn**: use your Earn balance as margin. Lock part of it, go long or short, **$0 USDC**
 
 ### Why we built it
 
-| | |
-|---|---|
-| **$344M** | lost by retail to liquidations on Hyperliquid's ten biggest markets in 2026. None refunded. |
-| **$57.4M** | of longs liquidated in seconds by **one** off-hours SK hynix trade. The venue's refund was a one-off. |
-| **~2%** | what tokenized stocks on Solana earn sitting in vaults today. |
+- **$344M** lost by retail to liquidations on Hyperliquid's ten biggest markets in 2026. None refunded.
+- **$57.4M** of longs liquidated in seconds by **one** off-hours SK hynix trade. The venue's refund was a one-off.
+- **~2%** is all tokenized stocks on Solana earn sitting in vaults today.
 
 **Traders get a floor. Holders get a use for what they own.**
-
----
 
 ### Where it stands
 
