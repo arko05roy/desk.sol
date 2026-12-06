@@ -42,18 +42,45 @@ const symStr = (b: ArrayLike<number>) =>
 const fmtUsd = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 10 ? 4 : 2 })}`;
 
+/**
+ * Stale-while-revalidate: within ttl, the cached value; after it, the last good value at once
+ * while one refresh runs behind it (devnet RPC is ~1 s a call, so waiting made pages slow).
+ * Past 20x ttl, callers wait for the refresh. Errors keep the last good value.
+ */
 function cached<T>(ttlMs: number, load: () => Promise<T>) {
-  let hit: { at: number; v: Promise<T> } | null = null;
-  return () => {
-    if (hit && Date.now() - hit.at < ttlMs) return hit.v;
-    const v = load().catch((e) => {
-      hit = null;
-      throw e;
-    });
-    hit = { at: Date.now(), v };
-    return v;
+  let good: { at: number; v: T } | null = null;
+  let inflight: Promise<T> | null = null;
+  return (): Promise<T> => {
+    const age = good ? Date.now() - good.at : Infinity;
+    if (good && age < ttlMs) return Promise.resolve(good.v);
+    inflight ??= load()
+      .then((v) => ((good = { at: Date.now(), v }), v))
+      .finally(() => (inflight = null));
+    if (good && age < ttlMs * 20) {
+      inflight.catch((e) => console.warn("refresh failed", (e as Error).message));
+      return Promise.resolve(good.v);
+    }
+    return inflight;
   };
 }
+
+/** The same, per key (per wallet). */
+function cachedBy<T>(ttlMs: number, load: (k: string) => Promise<T>) {
+  const m = new Map<string, () => Promise<T>>();
+  return (k: string) => {
+    let f = m.get(k);
+    if (!f) {
+      if (m.size > 500) m.clear();
+      f = cached(ttlMs, () => load(k));
+      m.set(k, f);
+    }
+    return f();
+  };
+}
+
+/** Prices: refresh in the background once loaded; only the first call waits. */
+const pricesSoon = (deps: Deps) =>
+  deps.prices.ageS() < 120 ? (void deps.prices.ensureFresh().catch(() => {}), Promise.resolve()) : deps.prices.ensureFresh().catch(() => {});
 
 type SpotSym = spot.SpotSymbol & { address: Address; symbolStr: string };
 
@@ -222,17 +249,21 @@ async function quote(
 
 export async function stocksRoutes(app: FastifyInstance, deps: Deps) {
   const reads = spotReads(deps);
+  const heldOf = cachedBy(8_000, (u: string) => holdings(deps, u));
+  const roomOf = cachedBy(8_000, (u: string) => walletNetUsd(deps, u));
+  void Promise.all([reads.config(), reads.syms()]).catch(() => {});
 
   app.get("/stocks", async (req, reply) => {
     const user = (req.query as { user?: string }).user;
-    const [cfg, syms, rows, held] = await Promise.all([
+    const [cfg, syms, rows, held, net] = await Promise.all([
       reads.config(),
       reads.syms(),
       deps.db.select().from(symbols),
-      user ? holdings(deps, user) : Promise.resolve(null),
+      user ? heldOf(user) : Promise.resolve(null),
+      user ? roomOf(user) : Promise.resolve(null),
+      pricesSoon(deps),
     ]);
     if (!cfg) return reply.code(503).send({ error: "Stocks aren't set up on this network yet." });
-    await deps.prices.ensureFresh().catch(() => {});
     const meta = new Map(rows.map((r) => [r.symbol, r]));
     const stocks: StockRow[] = [...syms.values()]
       .filter((s) => meta.has(s.symbolStr))
@@ -255,8 +286,7 @@ export async function stocksRoutes(app: FastifyInstance, deps: Deps) {
       .sort((a, b) => a.symbol.localeCompare(b.symbol));
     const { spreadBps, offHours } = spreadNow(cfg, Math.floor(deps.now().getTime() / 1000));
     let walletRoom: string | null = null;
-    if (user) {
-      const net = await walletNetUsd(deps, user);
+    if (user && net !== null) {
       walletRoom = (cfg.maxWalletUsd > net ? cfg.maxWalletUsd - net : 0n).toString();
     }
     const out: StockList = { stocks, spreadBps, offHours, walletRoom };

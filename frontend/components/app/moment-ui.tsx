@@ -2,7 +2,16 @@ import type { MomentView } from "@desk/shared";
 import { dateTime, span, when } from "@/lib/format";
 
 /** Real marks in /public/logos (brand colours, from simple-icons / logos / thesvg via Iconify). */
-const LOGOS = new Set("AAPL AMD AMZN ANT ARM AVGO BABA CBRS COIN CRM CRWD CRWV CSCO DELL GOOGL HOOD IBM INTC LLY META MSFT MSTR MU NBIS NET NFLX NVDA ORCL PANW PLTR QCOM SKHY SNDK SNOW SPCX TSLA TSM".split(" "));
+const LOGOS = new Set("AAPL AMD AMZN ANT ARM AVGO BABA CBRS COIN CRM CRWD CRWV CSCO DELL GOOGL HOOD IBM INTC LLY META MSFT MSTR MU NBIS NET NFLX NVDA ORCL PANW PLTR QCOM SKHY SNDK SNOW SPCX TSLA TSM SHAZ".split(" "));
+/** FX pairs: the two currencies' flags. */
+const FX: Record<string, [string, string]> = { EURUSD: ["eu", "us"], GBPUSD: ["gb", "us"], USDJPY: ["us", "jp"] };
+/** Commodities: the element (or short name) on a tile in the metal's own colour. */
+const METAL: Record<string, [string, string]> = {
+  GOLD: ["Au", "linear-gradient(150deg, #f6dd8a, #c79a2e)"],
+  SILVER: ["Ag", "linear-gradient(150deg, #f4f5f7, #a9adb5)"],
+  COPPER: ["Cu", "linear-gradient(150deg, #f0a77a, #b5562b)"],
+  WTIOIL: ["Oil", "linear-gradient(150deg, #4a4d55, #16171a)"],
+};
 
 /**
  * Each company's brand colour, taken from its logo. Black or near-black marks (Apple, SpaceX,
@@ -27,15 +36,34 @@ export const brandColor = (symbol: string) => BRAND[symbol] ?? "#4f9ca6";
 
 /** Paper "app icon" tile: the company's real mark, or its ticker when no real mark exists. */
 export function Ticker({ symbol, large }: { symbol: string; large?: boolean }) {
-  const has = LOGOS.has(symbol);
-  return (
-    <span className={`ticker${large ? " ticker-lg" : ""}${has ? "" : " ticker-mono"}`} aria-hidden="true">
-      {has ? (
-        // eslint-disable-next-line @next/next/no-img-element -- tiny local SVGs, no optimisation to gain
+  const cls = `ticker${large ? " ticker-lg" : ""}`;
+  const fx = FX[symbol];
+  if (fx)
+    return (
+      <span className={`${cls} ticker-fx`} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- tiny local SVGs */}
+        <img src={`/flags/${fx[0]}.svg`} alt="" />
+        {/* eslint-disable-next-line @next/next/no-img-element -- tiny local SVGs */}
+        <img src={`/flags/${fx[1]}.svg`} alt="" />
+      </span>
+    );
+  const metal = METAL[symbol];
+  if (metal)
+    return (
+      <span className={`${cls} ticker-metal`} style={{ background: metal[1], color: symbol === "WTIOIL" ? "#f5f6ee" : "#2a2116" }} aria-hidden="true">
+        {metal[0]}
+      </span>
+    );
+  if (LOGOS.has(symbol))
+    return (
+      <span className={cls} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- tiny local SVGs, no optimisation to gain */}
         <img src={`/logos/${symbol}.svg`} alt="" width={24} height={24} />
-      ) : (
-        symbol.slice(0, 4)
-      )}
+      </span>
+    );
+  return (
+    <span className={`${cls} ticker-mono`} style={{ "--tc": brandColor(symbol) } as React.CSSProperties} aria-hidden="true">
+      {symbol.length > 4 ? symbol.slice(0, 3) : symbol}
     </span>
   );
 }

@@ -11,35 +11,50 @@ import { useWallet } from "@/lib/wallet";
 import { Dialog } from "./Dialog";
 import { assetName } from "./hour-ui";
 import { brandColor, Ticker } from "./moment-ui";
-import { ATTEST } from "./TradeSheet";
-
-/**
- * Earn (PRD-stocks §2.2): put a held test token in its symbol's holder vault. The vault
- * shorts the same amount on the sim, so the holder keeps no price exposure while earning,
- * and earns the funding a short collects, plus (S3) the refund costs traders pay.
- */
+import { ATTEST, Glass } from "./TradeSheet";
+import { brandHi, brandTheme } from "@/lib/brand-theme";
+import { CandleChart } from "./CandleChart";
+import { StockChart, historyOf } from "./StockChart";
+import { FundingChart } from "./FundingChart";
+import { News, type CompanyData } from "./Company";
+import { newsTopic } from "./hour-ui";
+import { useNow, useResource } from "@/lib/hooks";
 
 const ZERO = BigInt(0);
-const PCTS = [25, 50, 100] as const;
+const TICKS = [0, 25, 50, 75, 100] as const;
 type Step = "build" | "sign" | "send";
+
+/** Vault groups on the Earn list, in order. A symbol sits in the first group that names it. */
+const GROUPS: { key: string; label: string; symbols: string[] }[] = [
+  { key: "index", label: "Indexes", symbols: ["SPY", "QQQ", "SOXL", "TLT"] },
+  { key: "chips", label: "Chips", symbols: ["NVDA", "AMD", "AVGO", "TSM", "INTC", "MU", "QCOM", "ARM", "AMAT", "ASML", "KLAC", "MRVL", "TXN", "SKHY", "SNDK", "CRDO"] },
+  { key: "ai", label: "AI", symbols: ["ANT", "PLTR", "CRWV", "NBIS", "IREN", "META", "SPCX", "CBRS"] },
+  { key: "cloud", label: "Cloud", symbols: ["MSFT", "AMZN", "GOOGL", "ORCL", "CRM", "SNOW", "NET", "CRWD", "PANW", "DELL", "CSCO", "IBM"] },
+  { key: "commodities", label: "Commodities", symbols: ["GOLD", "SILVER", "COPPER", "WTIOIL"] },
+  { key: "fx", label: "FX", symbols: ["EURUSD", "GBPUSD", "USDJPY"] },
+];
+type Sort = "funding" | "deposits" | "name";
+const SORT_LABEL: Record<Sort, string> = { funding: "Funding APY", deposits: "Deposits", name: "Name" };
 
 export function EarnView({
   symbol,
+  open,
   stocks,
-  onPick,
+  onOpen,
+  onTestStock,
   onChanged,
 }: {
   symbol: string;
+  /** Showing one vault's page (true) or the list of vaults. */
+  open: boolean;
   stocks: StockRow[];
-  onPick: (s: string) => void;
+  onOpen: (s: string | null) => void;
+  onTestStock: () => void;
   onChanged: () => void;
 }) {
   const w = useWallet();
   const earn = useEarn(w.address);
   const vaults = useMemo(() => earn.data?.vaults ?? [], [earn.data]);
-  const v = vaults.find((x) => x.symbol === symbol) ?? null;
-  const s = stocks.find((x) => x.symbol === symbol) ?? null;
-  const t = earn.data?.totals;
 
   if (earn.error && !earn.data) {
     return (
@@ -53,70 +68,444 @@ export function EarnView({
     );
   }
 
-  return (
-    <>
-      <p className="ev-pitch">
-        Your stock earns while it backs refunds. You keep the stock. Earnings: funding from shorting
-        it on Phoenix, plus refund costs. If many traders are refunded at once, you can earn less,
-        or lose some.
-      </p>
-      <div className="ev-stats" aria-label="All vaults">
-        <Stat k="In Earn" v={t ? usdBase(t.depositsUsd) : null} />
-        <Stat
-          k="Funding earned"
-          v={t ? signedUsd(toUsd(t.fundingTotal)) : null}
-          tone={t && BigInt(t.fundingTotal) < ZERO ? "down" : "up"}
-        />
-        <Stat k="Refund costs earned" v={t ? usdBase(t.refundFeesTotal) : null} />
-        <Stat k="Refunds paid" v={t ? usdBase(t.refundsPaidTotal) : null} />
-        <Stat
-          k="Net so far"
-          v={t ? signedUsd(toUsd(t.net)) : null}
-          tone={t && BigInt(t.net) < ZERO ? "down" : "up"}
-        />
-      </div>
-
-      <div className="ev-grid">
-        {v && s ? (
-          <EarnCard
-            key={v.symbol}
-            v={v}
-            s={s}
-            vaults={vaults}
-            stocks={stocks}
-            onPick={onPick}
-            onDone={() => (earn.reload(), onChanged())}
-          />
-        ) : (
-          <span className="sk sw-card" style={{ height: 420 }} />
-        )}
-        {v ? (
-          <VaultPanel v={v} />
-        ) : (
-          <span className="sk" style={{ height: 420, borderRadius: 16 }} />
-        )}
-      </div>
-
-      <VaultTable
+  if (open) {
+    const v = vaults.find((x) => x.symbol === symbol) ?? null;
+    const s = stocks.find((x) => x.symbol === symbol) ?? null;
+    return (
+      <VaultPage
+        symbol={symbol}
+        v={v}
+        s={s}
+        loaded={!!earn.data}
         vaults={vaults}
         stocks={stocks}
-        loading={earn.loading && !earn.data}
-        current={symbol}
-        onPick={onPick}
+        onOpen={onOpen}
+        onDone={() => (earn.reload(), onChanged())}
       />
+    );
+  }
+
+  return (
+    <VaultList
+      vaults={vaults}
+      stocks={stocks}
+      totalUsd={earn.data ? earn.data.totals.depositsUsd : null}
+      onOpen={onOpen}
+      onTestStock={onTestStock}
+    />
+  );
+}
+
+// ─── list of vaults ──────────────────────────────────────────────────────────────────────
+
+function VaultList({
+  vaults,
+  stocks,
+  totalUsd,
+  onOpen,
+  onTestStock,
+}: {
+  vaults: EarnVault[];
+  stocks: StockRow[];
+  totalUsd: string | null;
+  onOpen: (s: string) => void;
+  onTestStock: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<Sort>("funding");
+  const [sector, setSector] = useState<string>("all");
+  const [groupBy, setGroupBy] = useState<"sector" | "none">("sector");
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [onlyMine, setOnlyMine] = useState(false);
+  const byStock = new Map(stocks.map((x) => [x.symbol, x]));
+  const needle = q.trim().toLowerCase();
+  const shown = vaults
+    .filter((x) => !onlyMine || !!x.you || BigInt(byStock.get(x.symbol)?.held ?? "0") > ZERO)
+    .filter((x) => sector === "all" || sectorOf(x.symbol) === sector)
+    .filter(
+      (x) =>
+        !needle ||
+        x.symbol.toLowerCase().includes(needle) ||
+        assetName(x.symbol).toLowerCase().includes(needle),
+    )
+    .sort((a, b) =>
+      sort === "name"
+        ? assetName(a.symbol).localeCompare(assetName(b.symbol))
+        : sort === "deposits"
+          ? Number(BigInt(b.tokensUsd) - BigInt(a.tokensUsd))
+          : (b.fundingNowApr ?? -Infinity) - (a.fundingNowApr ?? -Infinity),
+    );
+  // Vaults you're in come first, in their own group.
+  const mine = shown.filter((x) => x.you);
+  const groups: { key: string; label: string; items: EarnVault[] }[] = [];
+  if (groupBy === "none") {
+    if (shown.length) groups.push({ key: "all", label: "All vaults", items: shown });
+  } else if (mine.length) groups.push({ key: "you", label: "Your vaults", items: mine });
+  const rest = groupBy === "none" ? [] : shown.filter((x) => !x.you);
+  const placed = new Set<string>();
+  for (const g of GROUPS) {
+    const items = rest.filter((x) => g.symbols.includes(x.symbol));
+    items.forEach((x) => placed.add(x.symbol));
+    if (items.length) groups.push({ key: g.key, label: g.label, items });
+  }
+  const other = rest.filter((x) => !placed.has(x.symbol));
+  const carousel = layout === "grid" && groupBy === "sector";
+  if (other.length) groups.push({ key: "other", label: "More stocks", items: other });
+  const loading = totalUsd === null;
+
+  return (
+    <>
+      <header className="el-head">
+        <div>
+          <h1>Earn</h1>
+          <p className="dim">
+            Deposit a stock token. The vault hedges its price and earns funding plus the refund
+            costs traders pay.
+          </p>
+        </div>
+        <div className="el-total">
+          <span className="dim">Total deposits</span>
+          {loading ? (
+            <span className="sk" style={{ width: 120, height: 34 }} />
+          ) : (
+            <span className="num">{usdBase(totalUsd)}</span>
+          )}
+        </div>
+      </header>
+
+      <div className="el-bar">
+        <div className="el-bar-l">
+          <label className="el-pill">
+            <Icon d="M4 7h16M7 12h10M10 17h4" />
+            <select value={sector} onChange={(e) => setSector(e.target.value)} aria-label="Sector">
+              <option value="all">Sectors</option>
+              {[...GROUPS, { key: "other", label: "More stocks" }].map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="el-pill" aria-pressed={onlyMine} onClick={() => setOnlyMine((x) => !x)}>
+            <Icon d="M4 7h16M7 12h10M10 17h4" />
+            Mine
+          </button>
+          <button type="button" className="el-pill" onClick={onTestStock}>
+            <Icon d="M12 5v14M5 12h14" />
+            Get test stock
+          </button>
+        </div>
+        <div className="el-bar-r">
+          <label className="el-pill el-find">
+            <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm9 2-4.35-4.35" />
+            <input
+              type="search"
+              placeholder="Filter assets"
+              aria-label="Filter vaults"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
+          <span className="el-sep" aria-hidden="true" />
+          <label className="el-pill el-sel">
+            <span className="dim">Group by:</span>
+            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as "sector" | "none")}>
+              <option value="sector">Sector</option>
+              <option value="none">None</option>
+            </select>
+            <Icon d="m8 9 4-4 4 4M8 15l4 4 4-4" />
+          </label>
+          <label className="el-pill el-sel">
+            <span className="dim">Sort by:</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {(Object.keys(SORT_LABEL) as Sort[]).map((k) => (
+                <option key={k} value={k}>
+                  {SORT_LABEL[k]}
+                </option>
+              ))}
+            </select>
+            <Icon d="m8 9 4-4 4 4M8 15l4 4 4-4" />
+          </label>
+          <div className="el-seg" role="group" aria-label="Layout">
+            <button type="button" aria-pressed={layout === "grid"} aria-label="Cards" onClick={() => setLayout("grid")}>
+              <Icon d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+            </button>
+            <button type="button" aria-pressed={layout === "list"} aria-label="List" onClick={() => setLayout("list")}>
+              <Icon d="M10 6h10M10 12h10M10 18h10M5 6h.01M5 12h.01M5 18h.01" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loading && (
+        <div className="el-grid">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <span key={i} className="sk el-card-sk" />
+          ))}
+        </div>
+      )}
+      {!loading && shown.length === 0 && (
+        <p className="el-none dim">No vault matches “{q}”.</p>
+      )}
+      {groups.map((g) => (
+        <section key={g.key} className="el-group" aria-label={g.label}>
+          <h2 className="el-group-h">
+            <span className="el-collage" aria-hidden="true">
+              {g.items.slice(0, 3).map((x) => (
+                <Ticker key={x.symbol} symbol={x.symbol} />
+              ))}
+            </span>
+            {g.label}
+            <span className="el-group-n">
+              {g.items.length} {g.items.length === 1 ? "vault" : "vaults"}
+            </span>
+          </h2>
+          <Rail carousel={carousel && g.items.length > 4} list={layout === "list"}>
+            {g.items.map((x) => (
+              <VaultCard key={x.symbol} v={x} held={BigInt(byStock.get(x.symbol)?.held ?? "0")} onOpen={onOpen} />
+            ))}
+          </Rail>
+        </section>
+      ))}
     </>
   );
 }
 
-function Stat({ k, v, tone }: { k: string; v: string | null; tone?: "up" | "down" | null }) {
+const sectorOf = (sym: string) => GROUPS.find((g) => g.symbols.includes(sym))?.key ?? "other";
+
+function Icon({ d }: { d: string }) {
   return (
-    <div className="ev-stat">
-      <span className="label">{k}</span>
+    <svg className="el-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** A group's cards: four across with side scroll and arrows, a wrapping grid, or a list. */
+function Rail({ carousel, list, children }: { carousel: boolean; list: boolean; children: React.ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ start: true, end: false });
+  const sync = () => {
+    const n = el.current;
+    if (n) setEdge({ start: n.scrollLeft < 4, end: n.scrollLeft + n.clientWidth > n.scrollWidth - 4 });
+  };
+  useEffect(sync, [children]);
+  const by = (dir: number) => el.current?.scrollBy({ left: dir * el.current.clientWidth, behavior: "smooth" });
+  if (!carousel) return <div className={list ? "el-list" : "el-grid"}>{children}</div>;
+  return (
+    <div className="el-rail-wrap">
+      <div className="el-rail" ref={el} onScroll={sync}>
+        {children}
+      </div>
+      <div className="el-arrows">
+        <button type="button" className="el-arrow" aria-label="Previous" disabled={edge.start} onClick={() => by(-1)}>
+          <Icon d="m15 6-6 6 6 6" />
+        </button>
+        <button type="button" className="el-arrow" aria-label="Next" disabled={edge.end} onClick={() => by(1)}>
+          <Icon d="m9 6 6 6-6 6" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VaultCard({ v, held, onOpen }: { v: EarnVault; held: bigint; onOpen: (s: string) => void }) {
+  const f = v.fundingNowApr;
+  return (
+    <button
+      type="button"
+      className="el-card"
+      onClick={() => onOpen(v.symbol)}
+      style={{ "--brand": brandColor(v.symbol) } as CSSProperties}
+    >
+      <span className="el-card-h">
+        <Ticker symbol={v.symbol} />
+        <span className="el-name">
+          <b>{assetName(v.symbol)}</b>
+          <span className="dim num">{v.ticker}</span>
+        </span>
+        <span className="el-go" aria-hidden="true">
+          →
+        </span>
+      </span>
+      <span className="el-apy">
+        <span className="dim">Funding APY</span>
+        <span className={`num el-apy-v ${f !== null && f < 0 ? "down" : ""}`}>
+          {f === null ? "–" : `${(f * 100).toFixed(2)}%`}
+        </span>
+      </span>
+      <span className="el-rows">
+        <span>
+          <span className="dim">Total deposits</span>
+          <span className="num">
+            {BigInt(v.tokens) > ZERO ? `${fmtTokens(v.tokens)} ${v.ticker}` : "–"}
+          </span>
+        </span>
+        <span>
+          <span className="dim">You</span>
+          <span className="num">
+            {v.you ? usdBase(v.you.value) : held > ZERO ? `${fmtTokens(held)} held` : "–"}
+          </span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+// ─── one vault ───────────────────────────────────────────────────────────────────────────
+
+function VaultPage({
+  symbol,
+  v,
+  s,
+  loaded,
+  vaults,
+  stocks,
+  onOpen,
+  onDone,
+}: {
+  symbol: string;
+  v: EarnVault | null;
+  s: StockRow | null;
+  loaded: boolean;
+  vaults: EarnVault[];
+  stocks: StockRow[];
+  onOpen: (s: string | null) => void;
+  onDone: () => void;
+}) {
+  const back = (
+    <button type="button" className="back vp-back" onClick={() => onOpen(null)}>
+      <span aria-hidden="true">←</span> Back
+    </button>
+  );
+  if (loaded && !v)
+    return (
+      <>
+        {back}
+        <div className="empty">
+          <h2>No {symbol} vault yet.</h2>
+          <button type="button" className="abtn" onClick={() => onOpen(null)}>
+            See all vaults
+          </button>
+        </div>
+      </>
+    );
+  const drift = v?.hedgeDriftBps ?? 0;
+  const hedged = !v || BigInt(v.tokens) === ZERO ? null : drift <= 200;
+  return (
+    <div className="sp brand-page vp" style={brandTheme(brandColor(symbol))}>
+      <div className="sp-glow" aria-hidden="true" />
+      {back}
+      <header className="vp-head">
+        <Ticker symbol={symbol} large />
+        <div>
+          <h1>
+            {assetName(symbol)} <span className="dim">{symbol}x</span>
+          </h1>
+          <p className="dim">
+            Holder vault · hedged on Phoenix
+            {hedged !== null && (
+              <span className={`pill ${hedged ? "pill-live" : "pill-wait"}`}>
+                {hedged ? "Hedged" : "Rebalancing"}
+              </span>
+            )}
+          </p>
+        </div>
+      </header>
+
+      <div className="vp-stats">
+        <Big k="Total deposits" v={v ? usdBase(v.tokensUsd) : null} sub={v ? `${fmtTokens(v.tokens)} ${v.ticker}` : null} />
+        <Big
+          k="Funding APY now"
+          v={v ? (v.fundingNowApr === null ? "–" : `${(v.fundingNowApr * 100).toFixed(2)}%`) : null}
+          sub="Phoenix, last 24h"
+          tone={v && v.fundingNowApr !== null && v.fundingNowApr < 0 ? "down" : null}
+        />
+        <Big
+          k="Net earned so far"
+          v={v ? signedUsd(toUsd(v.net)) : null}
+          sub={v ? `since ${new Date(v.createdAt).toLocaleDateString()}` : null}
+          tone={v && BigInt(v.net) < ZERO ? "down" : v ? "up" : null}
+        />
+      </div>
+
+      <div className="vp-body">
+        <div className="vp-main">
+          <section className="vp-card" aria-label={`${assetName(symbol)} price`}>
+            <CandleChart
+              symbol={symbol}
+              brand={brandHi(brandColor(symbol))}
+              live={null}
+              fallback={<StockChart ticks={historyOf(symbol)} levels={[]} />}
+            />
+          </section>
+          <div className="vp-split">
+            <div className="vp-card">
+              <FundingChart symbol={symbol} />
+            </div>
+            {v ? <VaultPanel v={v} /> : <span className="sk" style={{ height: 320 }} />}
+          </div>
+          <VaultNews symbol={symbol} />
+        </div>
+        <aside className="vp-side">
+          {v && s ? (
+            <EarnCard
+              key={v.symbol}
+              v={v}
+              s={s}
+              vaults={vaults}
+              stocks={stocks}
+              onPick={(x) => onOpen(x)}
+              onDone={onDone}
+            />
+          ) : (
+            <span className="sk sw-card" style={{ height: 420 }} />
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function VaultNews({ symbol }: { symbol: string }) {
+  const name = assetName(symbol);
+  const topic = newsTopic(symbol);
+  const now = useNow(60_000);
+  const co = useResource<CompanyData>(`co:${symbol}:${topic ?? ""}`, () =>
+    fetch(
+      `/api/company/${symbol}?name=${encodeURIComponent(name)}${topic ? `&topic=${encodeURIComponent(topic)}` : ""}`,
+    ).then((r) => {
+      if (!r.ok) throw new Error("company");
+      return r.json() as Promise<CompanyData>;
+    }),
+  );
+  return (
+    <div className="vp-card vp-news">
+      <News name={name} data={co.data ?? undefined} loading={co.loading} now={now} />
+    </div>
+  );
+}
+
+function Big({
+  k,
+  v,
+  sub,
+  tone,
+}: {
+  k: string;
+  v: string | null;
+  sub?: string | null;
+  tone?: "up" | "down" | null;
+}) {
+  return (
+    <div>
+      <span className="dim">{k}</span>
       {v === null ? (
-        <span className="sk" style={{ width: 80, height: 26 }} />
+        <span className="sk" style={{ width: 110, height: 34 }} />
       ) : (
-        <span className={`num ev-stat-v ${tone ?? ""}`}>{v}</span>
+        <span className={`num vp-v ${tone ?? ""}`}>{v}</span>
       )}
+      {sub && <span className="dim vp-sub">{sub}</span>}
     </div>
   );
 }
@@ -152,7 +541,7 @@ function EarnCard({
   const seq = useRef(0);
 
   const tokens = action === "DEPOSIT" ? (have * BigInt(pct)) / BigInt(100) : ZERO;
-  const valid = !!w.address && (action === "DEPOSIT" ? tokens > ZERO : earning);
+  const valid = !!w.address && pct > 0 && (action === "DEPOSIT" ? tokens > ZERO : earning);
   const key = `${action}:${pct}:${s.held}:${v.you?.shares ?? ""}`;
   const r = valid && preview?.key === key ? preview.r : null;
   const req = () =>
@@ -188,6 +577,7 @@ function EarnCard({
     cta = { label: `Buy ${s.ticker} first`, disabled: true };
   else if (action === "WITHDRAW" && !earning)
     cta = { label: `No ${s.ticker} earning`, disabled: true };
+  else if (pct === 0) cta = { label: "Pick an amount", disabled: true };
   else if (pErr) cta = { label: "No price right now", disabled: true };
   else if (!r) cta = { label: "Getting a price…", disabled: true };
   else if (!r.tradable) cta = { label: r.reason ?? "Not right now", disabled: true };
@@ -199,113 +589,120 @@ function EarnCard({
     };
 
   return (
-    <section className="sw-card" aria-label="Earn">
-      <div className="sw-head">
-        <div className="sw-tabs" role="tablist" aria-label="Earn or withdraw">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={action === "DEPOSIT"}
-            onClick={() => (setAction("DEPOSIT"), setPct(100))}
-          >
-            Earn
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={action === "WITHDRAW"}
-            onClick={() => (setAction("WITHDRAW"), setPct(100))}
-          >
-            Withdraw
-          </button>
-        </div>
-        <span className="sw-chip num" title="Phoenix funding on this market right now, annualised">
-          Funding now {apr(v.fundingNowApr)}
-        </span>
+    <Glass
+      symbol={v.symbol}
+      px={s.price}
+      title={action === "DEPOSIT" ? `Earn with ${s.ticker}` : `Withdraw ${s.ticker}`}
+      sub={`${v.ticker} vault · funding ${apr(v.fundingNowApr)} now`}
+    >
+      <div className="sides" role="group" aria-label="Earn or withdraw">
+        <button
+          type="button"
+          className="side"
+          aria-pressed={action === "DEPOSIT"}
+          onClick={() => (setAction("DEPOSIT"), setPct(100))}
+        >
+          Earn
+          <small>Put {s.ticker} to work</small>
+        </button>
+        <button
+          type="button"
+          className="side"
+          aria-pressed={action === "WITHDRAW"}
+          onClick={() => (setAction("WITHDRAW"), setPct(100))}
+        >
+          Withdraw
+          <small>{v.you ? `${usdBase(v.you.value)} earning` : "Nothing earning yet"}</small>
+        </button>
       </div>
 
-      <div className="sw-box">
-        <div className="sw-row">
-          <span className="sw-k">{action === "DEPOSIT" ? "Put to Earn" : "Take out"}</span>
-          <span className="sw-k num">
-            {action === "DEPOSIT"
-              ? `You hold ${fmtTokens(have)}`
-              : v.you
-                ? `Earning ${usdBase(v.you.value)}`
-                : "Nothing earning"}
+      <div className="field">
+        <div className="field-row">
+          <span className="label" id="ev-amt">
+            {action === "DEPOSIT" ? "Amount" : "Take out"}
+          </span>
+          <span className="fine2 num">
+            {action === "DEPOSIT" ? `You hold ${fmtTokens(have)} ${s.ticker}` : v.you ? `Earning ${usdBase(v.you.value)}` : "Nothing earning"}
           </span>
         </div>
-        <div className="sw-row">
-          <span className="sw-amt num">
+        <div className="ev-slide" style={{ "--p": `${pct}%` } as CSSProperties}>
+          <span className="num ev-pct">{pct}%</span>
+          <input
+            className="ev-range"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={pct}
+            onChange={(e) => setPct(Number(e.target.value))}
+            aria-labelledby="ev-amt"
+            aria-valuetext={`${pct} percent`}
+          />
+          <div className="ev-ticks num">
+            {TICKS.map((t) => (
+              <button key={t} type="button" aria-pressed={pct === t} onClick={() => setPct(t)}>
+                {t === 100 ? "All" : `${t}%`}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="quote" aria-live="polite">
+        <div className="qrow qrow-ml">
+          <span className="k">
+            {action === "DEPOSIT" ? "You put in" : "You get back"}
+            <span>{action === "DEPOSIT" ? (r ? `Worth ${usdBase(r.value)} now` : "Worth at today's price") : r ? `Plus ${usdBase(r.usdc)} in USDC` : "Tokens first, earnings in USDC"}</span>
+          </span>
+          <span className="num v">
             {action === "DEPOSIT"
-              ? fmtTokens(tokens)
+              ? `${fmtTokens(tokens)} ${s.ticker}`
               : r
-                ? usdBase(r.value)
+                ? `${fmtTokens(r.tokens)} ${s.ticker}`
                 : v.you
                   ? usd((toUsd(v.you.value) * pct) / 100)
-                  : "$0"}
+                  : "0"}
           </span>
-          <button
-            type="button"
-            className="sw-pill"
-            onClick={() => setPicker(true)}
-            aria-label={`Change vault, now ${s.ticker}`}
-            style={{ "--brand": brandColor(s.symbol) } as CSSProperties}
-          >
-            <Ticker symbol={s.symbol} />
-            {s.ticker}
-            <span className="sw-chev" aria-hidden="true">
-              ▾
-            </span>
-          </button>
         </div>
-        <div className="sw-presets">
-          {PCTS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="sw-preset num"
-              aria-pressed={pct === p}
-              onClick={() => setPct(p)}
-            >
-              {p === 100 ? "All" : `${p}%`}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="ev-preview" aria-live="polite">
         {action === "DEPOSIT" ? (
           <>
-            <Row k="Worth now" v={r ? usdBase(r.value) : null} />
-            <Row k="While earning" v="Price moves hedged" />
-            <Row k="Earns" v={`Funding ${apr(v.fundingNowApr)} now`} />
+            <div className="qrow">
+              <span className="k">
+                While earning
+                <span>The vault shorts the same amount</span>
+              </span>
+              <span className="num v">Hedged</span>
+            </div>
+            <div className="qrow">
+              <span className="k">
+                Earns
+                <span>Phoenix funding, plus refund costs</span>
+              </span>
+              <span className="num v">{apr(v.fundingNowApr)}</span>
+            </div>
           </>
         ) : (
-          <>
-            <Row k="You get back" v={r ? `${fmtTokens(r.tokens)} ${s.ticker}` : null} />
-            <Row k="Plus" v={r ? usdBase(r.usdc) : null} />
-            <Row
-              k="Earned so far"
-              v={v.you ? signedUsd(toUsd(v.you.earned)) : "n/a"}
-              tone={v.you && BigInt(v.you.earned) < ZERO ? "down" : "up"}
-            />
-          </>
+          <div className="qrow">
+            <span className="k">Earned so far</span>
+            <span className={`num v ${v.you && BigInt(v.you.earned) < ZERO ? "down" : "up"}`}>
+              {v.you ? signedUsd(toUsd(v.you.earned)) : "n/a"}
+            </span>
+          </div>
         )}
       </div>
       {pErr && <p className="note note-warn">{pErr}</p>}
 
       <button
         type="button"
-        className="abtn abtn-signal abtn-lg abtn-block sw-cta"
+        className="abtn abtn-signal abtn-lg abtn-block take"
         disabled={cta.disabled}
         onClick={cta.onClick}
       >
         {cta.label}
       </button>
-      <p className="fine2 sw-fine">
+      <p className="fine2">
         {action === "DEPOSIT"
-          ? "While earning, your token's price moves are hedged: the vault shorts the same amount. Withdraw any time."
+          ? "Withdraw any time. Heavy refund days can mean you earn less, or lose some."
           : "Your own tokens come back first. Earnings come as USDC; a loss comes out of the tokens."}
       </p>
 
@@ -331,20 +728,7 @@ function EarnCard({
           }}
         />
       )}
-    </section>
-  );
-}
-
-function Row({ k, v, tone }: { k: string; v: string | null; tone?: "up" | "down" | null }) {
-  return (
-    <div className="ev-row">
-      <span className="dim">{k}</span>
-      {v === null ? (
-        <span className="sk" style={{ width: 80, height: 18 }} />
-      ) : (
-        <span className={`num ${tone ?? ""}`}>{v}</span>
-      )}
-    </div>
+    </Glass>
   );
 }
 
@@ -585,67 +969,47 @@ function EarnReview({
 
 function VaultPanel({ v }: { v: EarnVault }) {
   const drift = v.hedgeDriftBps;
-  const hedged = BigInt(v.tokens) === ZERO ? null : drift <= 200;
   return (
-    <section className="ev-panel" aria-label={`${v.ticker} vault`}>
-      <div className="ev-panel-h">
-        <Ticker symbol={v.symbol} />
-        <div>
-          <h2>{v.ticker} vault</h2>
-          <span className="dim">Who pays the refund: these holders.</span>
-        </div>
-        {hedged !== null && (
-          <span className={`pill ${hedged ? "pill-live" : "pill-wait"}`}>
-            {hedged ? "Hedged" : "Rebalancing"}
-          </span>
-        )}
+    <section className="ev-panel" aria-label={`${v.ticker} vault details`}>
+      <h2 className="vp-h">How this vault earns</h2>
+      <div className="ev-groups">
+        <dl className="ev-dl">
+          <h3 className="label">Holdings</h3>
+          <Item k="Deposits" v={`${fmtTokens(v.tokens)} ${v.ticker}`} sub={usdBase(v.tokensUsd)} />
+          <Item
+            k="Hedge (short)"
+            v={BigInt(v.shortNotional) > ZERO ? usdBase(v.shortNotional) : "none"}
+            sub={
+              v.shortEntry !== null
+                ? `entry ${price(v.shortEntry)} · ${(drift / 100).toFixed(1)}% off`
+                : undefined
+            }
+          />
+          <Item k="USDC buffer" v={usdBase(v.buffer)} />
+          <Item k="In refund markets" v={usdBase(v.seededOut)} />
+        </dl>
+        <dl className="ev-dl">
+          <h3 className="label">Earnings</h3>
+          <Item
+            k="Funding earned"
+            v={signedUsd(toUsd(v.fundingTotal))}
+            tone={BigInt(v.fundingTotal) < ZERO ? "down" : "up"}
+            sub={`now ${apr(v.fundingNowApr)}`}
+          />
+          <Item k="Refund costs earned" v={usdBase(v.refundFeesTotal)} />
+          <Item k="Refunds paid" v={usdBase(v.refundsPaidTotal)} />
+          <Item k="Hedge fees" v={usdBase(v.feesTotal)} />
+          <Item
+            k="Net so far"
+            v={signedUsd(toUsd(v.net))}
+            tone={BigInt(v.net) < ZERO ? "down" : "up"}
+          />
+        </dl>
+        <dl className="ev-dl">
+          <h3 className="label">Returns</h3>
+          <Item k="APY so far" v={v.apySoFar !== null ? apr(v.apySoFar) : "too early"} />
+        </dl>
       </div>
-      <dl className="ev-dl">
-        <Item k="Deposits" v={`${fmtTokens(v.tokens)} ${v.ticker}`} sub={usdBase(v.tokensUsd)} />
-        <Item
-          k="Hedge (short on the sim)"
-          v={BigInt(v.shortNotional) > ZERO ? usdBase(v.shortNotional) : "none"}
-          sub={
-            v.shortEntry !== null
-              ? `entry ${price(v.shortEntry)} · ${(drift / 100).toFixed(1)}% off`
-              : undefined
-          }
-        />
-        <Item k="USDC buffer" v={usdBase(v.buffer)} sub="margin + refund liquidity" />
-        <Item k="In refund markets" v={usdBase(v.seededOut)} sub="backing open refunds now" />
-        <Item
-          k="Funding earned"
-          v={signedUsd(toUsd(v.fundingTotal))}
-          tone={BigInt(v.fundingTotal) < ZERO ? "down" : "up"}
-          sub={`now ${apr(v.fundingNowApr)}`}
-        />
-        <Item k="Refund costs earned" v={usdBase(v.refundFeesTotal)} />
-        <Item k="Refunds paid" v={usdBase(v.refundsPaidTotal)} />
-        <Item k="Hedge fees" v={usdBase(v.feesTotal)} />
-        <Item
-          k="Net so far"
-          v={signedUsd(toUsd(v.net))}
-          tone={BigInt(v.net) < ZERO ? "down" : "up"}
-        />
-        <Item
-          k="APY so far"
-          v={v.apySoFar !== null ? apr(v.apySoFar) : "too early"}
-          sub={`since ${new Date(v.createdAt).toLocaleDateString()}`}
-        />
-        <Item
-          k="Backtest APY (90 days)"
-          v={v.backtestApy !== null ? `${(v.backtestApy * 100).toFixed(1)}%` : "n/a"}
-          sub="past data, not a promise"
-        />
-      </dl>
-      {v.backtestApy !== null && (
-        <p className="fine2">
-          Backtest: the last 90 days of Phoenix data, on $5,000 deposited. Funding the short earned,
-          plus refund costs minus refunds paid (one $10 refund per side every 4 hours, priced as
-          today), minus hedge fees. Past results don&apos;t predict future ones; you can earn less
-          or lose some.
-        </p>
-      )}
       {v.you && (
         <div className="ev-you">
           <span className="label">You</span>
@@ -654,10 +1018,6 @@ function VaultPanel({ v }: { v: EarnVault }) {
           </span>
         </div>
       )}
-      <p className="fine2">
-        Funding on devnet is the Phoenix rate applied to the vault&apos;s short and paid by the desk
-        each hour, since the perp sim has no funding. On mainnet it comes from Phoenix.
-      </p>
     </section>
   );
 }
@@ -671,110 +1031,5 @@ function Item({ k, v, sub, tone }: { k: string; v: string; sub?: string; tone?: 
         {sub && <small>{sub}</small>}
       </dd>
     </div>
-  );
-}
-
-function VaultTable({
-  vaults,
-  stocks,
-  loading,
-  current,
-  onPick,
-}: {
-  vaults: EarnVault[];
-  stocks: StockRow[];
-  loading: boolean;
-  current: string;
-  onPick: (s: string) => void;
-}) {
-  const held = new Map(stocks.map((x) => [x.symbol, BigInt(x.held ?? "0")]));
-  const [q, setQ] = useState("");
-  const needle = q.trim().toLowerCase();
-  const shown = vaults.filter(
-    (x) =>
-      !needle ||
-      x.symbol.toLowerCase().includes(needle) ||
-      assetName(x.symbol).toLowerCase().includes(needle),
-  );
-  return (
-    <section className="sw-sec" aria-label="All vaults">
-      <div className="sw-sec-h">
-        <h2 className="tbl-h">All vaults</h2>
-        <input
-          className="tt-search"
-          type="search"
-          placeholder={`Search ${vaults.length || 59}`}
-          aria-label="Search vaults"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-      </div>
-      <div className="sw-table" role="table" aria-label="Vaults">
-        <div className="sw-tr sw-th" role="row">
-          <span role="columnheader">Vault</span>
-          <span role="columnheader">Deposits</span>
-          <span role="columnheader">Funding now</span>
-          <span role="columnheader">You</span>
-          <span role="columnheader">
-            <span className="sr-only">Action</span>
-          </span>
-        </div>
-        {loading &&
-          [0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="sw-tr" aria-hidden="true">
-              <span className="sk" style={{ height: 32, gridColumn: "1 / -1" }} />
-            </div>
-          ))}
-        {shown.map((x) => {
-          const h = held.get(x.symbol) ?? ZERO;
-          return (
-            <div
-              key={x.symbol}
-              className={`sw-tr${x.symbol === current ? " ev-cur" : ""}`}
-              role="row"
-              style={{ "--brand": brandColor(x.symbol) } as CSSProperties}
-            >
-              <span role="cell" className="sw-tok">
-                <Ticker symbol={x.symbol} />
-                <span className="mrow-name">
-                  <b>{assetName(x.symbol)}</b>
-                  <span className="num">{x.ticker}</span>
-                </span>
-              </span>
-              <span role="cell" className="num">
-                {BigInt(x.tokensUsd) > ZERO ? usdBase(x.tokensUsd) : <span className="dim">–</span>}
-              </span>
-              <span
-                role="cell"
-                className={`num ${x.fundingNowApr !== null && x.fundingNowApr < 0 ? "down" : ""}`}
-              >
-                {apr(x.fundingNowApr)}
-              </span>
-              <span role="cell" className="num">
-                {x.you ? (
-                  usdBase(x.you.value)
-                ) : h > ZERO ? (
-                  <span className="dim">{fmtTokens(h)} held</span>
-                ) : (
-                  <span className="dim">–</span>
-                )}
-              </span>
-              <span role="cell">
-                <button
-                  type="button"
-                  className="abtn abtn-line sw-buy"
-                  onClick={() => (
-                    onPick(x.symbol),
-                    window.scrollTo({ top: 0, behavior: "smooth" })
-                  )}
-                >
-                  {x.you ? "Manage" : "Earn"}
-                </button>
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }

@@ -32,18 +32,45 @@ const YEAR_S = 365 * 86_400;
 const MIN_AGE_FOR_APY_S = 3_600;
 const symStr = (b: ArrayLike<number>) => new TextDecoder().decode(Uint8Array.from(b)).replace(/\0+$/, "");
 
+/**
+ * Stale-while-revalidate: within ttl, the cached value; after it, the last good value at once
+ * while one refresh runs behind it (devnet RPC is ~1 s a call, so waiting made pages slow).
+ * Past 20x ttl, callers wait for the refresh. Errors keep the last good value.
+ */
 function cached<T>(ttlMs: number, load: () => Promise<T>) {
-  let hit: { at: number; v: Promise<T> } | null = null;
-  return () => {
-    if (hit && Date.now() - hit.at < ttlMs) return hit.v;
-    const v = load().catch((e) => {
-      hit = null;
-      throw e;
-    });
-    hit = { at: Date.now(), v };
-    return v;
+  let good: { at: number; v: T } | null = null;
+  let inflight: Promise<T> | null = null;
+  return (): Promise<T> => {
+    const age = good ? Date.now() - good.at : Infinity;
+    if (good && age < ttlMs) return Promise.resolve(good.v);
+    inflight ??= load()
+      .then((v) => ((good = { at: Date.now(), v }), v))
+      .finally(() => (inflight = null));
+    if (good && age < ttlMs * 20) {
+      inflight.catch((e) => console.warn("refresh failed", (e as Error).message));
+      return Promise.resolve(good.v);
+    }
+    return inflight;
   };
 }
+
+/** The same, per key (per wallet). */
+function cachedBy<T>(ttlMs: number, load: (k: string) => Promise<T>) {
+  const m = new Map<string, () => Promise<T>>();
+  return (k: string) => {
+    let f = m.get(k);
+    if (!f) {
+      if (m.size > 500) m.clear();
+      f = cached(ttlMs, () => load(k));
+      m.set(k, f);
+    }
+    return f();
+  };
+}
+
+/** Prices: refresh in the background once loaded; only the first call waits. */
+const pricesSoon = (deps: Deps) =>
+  deps.prices.ageS() < 120 ? (void deps.prices.ensureFresh().catch(() => {}), Promise.resolve()) : deps.prices.ensureFresh().catch(() => {});
 
 interface Live {
   v: Omit<vault.Vault, "symbol"> & { address: Address; symbol: string };
@@ -116,7 +143,7 @@ async function feeBps(deps: Deps, symbol: string): Promise<number> {
   return (await deps.chain.simMarkets()).find((m) => m.symbol === symbol)?.takerFeeBps ?? 0;
 }
 
-async function view(deps: Deps, l: Live, fundingApr: number | null, user: string | null): Promise<EarnVault> {
+async function view(deps: Deps, l: Live, fundingApr: number | null, dep: vault.Depositor | null): Promise<EarnVault> {
   const p = deps.prices.get(l.v.symbol);
   const mark = p?.priceE8 ?? 0n;
   const shortVal = l.short && mark > 0n ? vaultShortValue(l.short, await feeBps(deps, l.v.symbol), mark) : 0n;
@@ -129,9 +156,8 @@ async function view(deps: Deps, l: Live, fundingApr: number | null, user: string
   // Deposits now are the base; until a better average exists this is honest about being rough.
   const apy = ageS >= MIN_AGE_FOR_APY_S && tokensUsd > 0n ? (Number(net) / Number(tokensUsd)) * (YEAR_S / ageS) : null;
   let you: EarnVault["you"] = null;
-  if (user) {
-    const [dep] = await vault.findDepositorPda({ vault: l.v.address, user: address(user) }, { programAddress });
-    const d = await vault.fetchMaybeDepositor(deps.chain.rpc, dep);
+  {
+    const d = dep ? { exists: true as const, data: dep } : { exists: false as const };
     if (d.exists && d.data.shares > 0n) {
       const value = vaultValueOf(d.data.shares, nav, l.v.totalShares);
       you = {
@@ -171,12 +197,25 @@ async function view(deps: Deps, l: Live, fundingApr: number | null, user: string
 
 export async function earnRoutes(app: FastifyInstance, deps: Deps) {
   const r = reads(deps);
+  let lastFunding = new Map<string, number | null>();
+  void r.funding().then((m) => (lastFunding = m)).catch(() => {});
+  void r.vaults().catch(() => {});
+  const depositors = cachedBy(10_000, async (user: string) => {
+    const live = [...(await r.vaults()).values()];
+    const pdas = await Promise.all(live.map(async (l) => (await vault.findDepositorPda({ vault: l.v.address, user: address(user) }, { programAddress }))[0]));
+    const got = await vault.fetchAllMaybeDepositor(deps.chain.rpc, pdas);
+    return new Map(live.map((l, i) => [l.v.symbol, got[i]!.exists ? got[i]!.data : null] as const));
+  });
 
   app.get("/earn", async (req) => {
     const user = (req.query as { user?: string }).user ?? null;
-    await deps.prices.ensureFresh().catch(() => {});
-    const [vs, apr] = await Promise.all([r.vaults(), r.funding().catch((e) => (console.warn("funding now", (e as Error).message), new Map<string, number | null>()))]);
-    const out = await Promise.all([...vs.values()].map((l) => view(deps, l, apr.get(l.v.symbol) ?? null, user)));
+    const [vs, mine] = await Promise.all([r.vaults(), user ? depositors(user) : null, pricesSoon(deps)]);
+    // Phoenix funding for every symbol can take a minute cold; never hold the page for it.
+    void r.funding().then((m) => (lastFunding = m)).catch((e) => console.warn("funding now", (e as Error).message));
+    const apr = lastFunding;
+    const live = [...vs.values()];
+    // One batched read for the user's depositor accounts instead of one RPC call per vault.
+    const out = await Promise.all(live.map((l) => view(deps, l, apr.get(l.v.symbol) ?? null, mine?.get(l.v.symbol) ?? null)));
     out.sort((a, b) => Number(BigInt(b.tokensUsd) - BigInt(a.tokensUsd)) || a.symbol.localeCompare(b.symbol));
     const sum = (f: (v: EarnVault) => string) => out.reduce((s, v) => s + BigInt(f(v)), 0n).toString();
     const list: EarnList = {
@@ -184,6 +223,29 @@ export async function earnRoutes(app: FastifyInstance, deps: Deps) {
       totals: { depositsUsd: sum((v) => v.tokensUsd), fundingTotal: sum((v) => v.fundingTotal), refundFeesTotal: sum((v) => v.refundFeesTotal), refundsPaidTotal: sum((v) => v.refundsPaidTotal), net: sum((v) => v.net) },
     };
     return list;
+  });
+
+  // Hourly Phoenix funding for one market, annualised, for the vault page's chart.
+  const history = cachedBy(900_000, async (sym: string) => {
+    const to = Date.now();
+    const url = `https://perp-api.phoenix.trade/v1/funding/${sym}/rates?startTime=${to - 4 * 86_400_000}&endTime=${to}&limit=100`;
+    let r = await fetch(url);
+    for (let t = 1; t <= 3 && r.status === 429; t++) {
+      await new Promise((ok) => setTimeout(ok, 800 * t));
+      r = await fetch(url);
+    }
+    if (!r.ok) throw new Error(`phoenix ${r.status}`);
+    const rates = ((await r.json()) as { rates?: { timestamp: number; fundingRatePercentage: string }[] }).rates ?? [];
+    return rates.map((x) => ({ t: x.timestamp, apr: (Number(x.fundingRatePercentage) / 100) * 8_760 }));
+  });
+  app.get("/earn/funding/:symbol", async (req, reply) => {
+    const sym = (req.params as { symbol: string }).symbol.toUpperCase();
+    if (!/^[A-Z]{1,10}$/.test(sym) || !(await r.vaults()).has(sym)) return reply.code(404).send({ error: "No such vault." });
+    try {
+      return { symbol: sym, points: await history(sym) };
+    } catch {
+      return reply.code(503).send({ error: "Funding history isn't available right now." });
+    }
   });
 
   app.post("/earn/build", async (req, reply) => {

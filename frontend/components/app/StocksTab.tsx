@@ -44,7 +44,16 @@ export function StocksTab() {
   const stocks = useStocks(w.address);
   const bal = useBalances(w.address);
   const list = useMemo(() => stocks.data?.stocks ?? [], [stocks.data]);
-  const [symbol, setSymbol] = useState(() => params.get("s")?.toUpperCase() ?? "NVDA");
+  const [symbol, setSymbol] = useState(
+    () => (params.get("v") ?? params.get("s"))?.toUpperCase() ?? "NVDA",
+  );
+  const [open, setOpen] = useState(() => !!params.get("v"));
+  function openVault(x: string | null) {
+    if (x) setSymbol(x);
+    setOpen(!!x);
+    router.replace(x ? `/app/stocks?v=${x}` : "/app/stocks", { scroll: false });
+    window.scrollTo({ top: 0 });
+  }
   const [side, setSide] = useState<StockSide>(() =>
     params.get("side") === "sell" ? "SELL" : "BUY",
   );
@@ -70,19 +79,12 @@ export function StocksTab() {
 
   return (
     <div className="awrap page-top">
-      <div className="ptitle">
-        <div>
-          <h1>Earn</h1>
-          <p className="dim">
-            Deposit a stock. The vault hedges it and sells liquidation cover to traders, so you
-            earn the cover fees and funding without taking the price risk.
-          </p>
-        </div>
-      </div>
-
-      <div className="sw-tabs ev-switch" role="tablist" aria-label="Earn or get test stock">
-        <button type="button" role="tab" aria-selected={view === "earn"} onClick={() => go("earn")}>
-          Deposit
+      <h1 className="sr-only">Earn</h1>
+      {view === "trade" && (
+      <div className="ev-top">
+        <div className="sw-tabs ev-switch" role="tablist" aria-label="Earn or get test stock">
+        <button type="button" role="tab" aria-selected={false} onClick={() => go("earn")}>
+          Earn
         </button>
         <button
           type="button"
@@ -91,17 +93,18 @@ export function StocksTab() {
           onClick={() => go("trade")}
         >
           Get test stock
-        </button>
+          </button>
+        </div>
       </div>
+      )}
 
       {view === "earn" ? (
         <EarnView
           symbol={symbol}
+          open={open}
           stocks={list}
-          onPick={(x) => (
-            setSymbol(x),
-            router.replace(`/app/stocks?s=${x}`, { scroll: false })
-          )}
+          onOpen={openVault}
+          onTestStock={() => go("trade")}
           onChanged={() => (stocks.reload(), bal.reload())}
         />
       ) : stocks.error && !stocks.data ? (
