@@ -2,43 +2,39 @@
 desk.sol
 
 # Short Description
-Every perp ends the same way: a wick, a liquidation, nothing back. desk.sol attaches a prediction market to your liquidation price, so when the wick hits, you get paid. The other side? Tokenized-stock holders, earning on what used to sit idle.
+desk.sol is a perps app on Solana where every trade can come with a prediction market on its own liquidation. If you get liquidated, the market pays you back. Tokenized-stock holders sell these refunds, earn from them, and can use the same balance as margin.
 
 # Full Description
 
-## You were right. You still lost.
+desk.sol is a perpetual futures app on Solana that pays you back when you get liquidated.
 
-NVDA closed green. But at 3 a.m., while Nasdaq slept, one thin print touched your liquidation price. Your position wasn't trimmed. It was gone. The exchange kept your margin and sent you a notification.
+## How it works
 
-That's not bad luck. That's how perps work. **$344M** went that way on Hyperliquid's biggest markets this year. One off-hours SK hynix share wiped **$57M** of longs in seconds, and the venue's refund came with a warning: *"not a precedent."*
+When you open a perp on desk.sol (for example, long NVDA at 10×), desk.sol also buys you a prediction market in the same transaction. The market asks one question: **"Will the price touch your liquidation level before the window ends?"**
 
-## The insight
+- If the price never gets there, your trade carries on as normal. The refund cost a few cents.
+- If a wick liquidates you, the price has touched that level, so the market resolves YES and pays you. The money goes straight to your wallet. You don't file a claim and nobody has to approve it.
 
-A liquidation is just a price touching a level.
-A prediction market can price exactly that.
+Before selling a refund, desk.sol checks on-chain that any price which could liquidate you will also resolve the market YES. If that isn't true, the trade doesn't go through. So a liquidation always means a payout.
 
-So desk.sol puts one on every perp.
+You see your worst case before you sign. On a $100 trade at 10×, a plain perp can lose $100. On desk.sol the worst case is about $43.
 
-## What it feels like
+You can also tap **Protect** on a trade you already have to add a refund to it.
 
-You open a long. In the same signature, desk.sol buys YES on *"will price touch my liquidation level?"* It costs cents.
+## Who is on the other side
 
-The wick comes. You're liquidated. The market resolves YES. The money is already in your wallet when you wake up. No claim, no ticket, no one deciding whether you deserve it.
+The refunds are sold by people who hold tokenized stocks (like TSLAx or NVDAx). They deposit them into desk.sol's Earn vault. The vault hedges them with a short, so price moves cancel out, and earns the refund premiums plus funding.
 
-We did it live: **$0.28** on AMD's liquidation market. AMD crashed. **$11.98** landed.
+Their Earn balance also works as margin. A holder can lock part of it and open their own long or short without bringing any USDC.
 
-## Who pays you
+## Why we built it
 
-Tokenized stocks are the biggest new asset on Solana, and they do nothing. On desk.sol, holders put them to work: hedged so price can't hurt them, they sell those refunds and keep the premium.
+- Liquidations wipe traders out, and nothing on perps protects the trader. Retail lost $344M to liquidations on Hyperliquid's ten biggest markets in 2026.
+- Tokenized-stock perps are hit hardest when the stock market is closed. In July, one off-hours SK hynix trade liquidated $57.4M of longs in seconds, and the refund the venue paid was a one-off.
+- Tokenized stocks on Solana mostly sit idle, earning around 2%.
 
-And their balance becomes their margin. Lock it, go long, zero USDC.
+desk.sol gives traders a floor and gives tokenized-stock holders a way to earn from what they hold.
 
-The trader gets a floor. The holder gets a job for their stock. Every refund is a prediction-market trade.
+## Where it stands
 
-## Why now
-
-- Polymarket and Kalshi just added perps, in a separate tab. We made them one trade.
-- 543,000 retail traders in Germany already pay for leverage with a floor. On perps, the floor is still a favor.
-- Venues are racing to accept tokenized stocks as margin. Ours is hedged and keeps earning.
-
-**Get liquidated. Get paid.**
+Live on Solana devnet with test USDC, using real Phoenix prices and pm-AMM prediction markets. In a full devnet run, a $0.28 refund on an AMD trade paid out $11.98 after the position was liquidated.
