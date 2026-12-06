@@ -16,35 +16,55 @@ Leverage on tokenized stocks. Every perp comes with a prediction market on its o
 
 ## Idea
 
-<div align="center">
+**The perp is your bet. The prediction market is your floor.**
 
-| Perp | + | Prediction market | = | desk.sol |
-|:---:|:---:|:---:|:---:|:---:|
-| your bet | | your floor | | **one trade, one signature** |
+Perps gave traders leverage and nothing to land on. Prediction markets gave traders a capped
+loss and no leverage. desk.sol does what neither can alone: it puts the two in **one trade**.
 
-</div>
+You trade tokenized stocks with leverage on Phoenix perps. Next to your perp, desk.sol buys you
+a prediction market on one question: *"Will AMD touch $420.92 before the window ends?"* That
+level is your liquidation. YES costs a few cents. If a wick takes you out, the market resolves
+YES and the money lands in your wallet. You don't file a claim. Nobody approves it. Nobody can
+say no.
 
-Every perp can carry a market on its own liquidation:
-
-> ***"Will AMD touch $420.92 before the window ends?"***
-> Buy YES for a few cents. Get liquidated → it resolves YES → **you get paid.** No claim, no approval.
+And it can't miss. Before desk.sol sells you a refund, the router runs your perp's own
+liquidation math on-chain and checks that every price that could liquidate you resolves the market
+YES. If it can't, the trade doesn't happen. **Liquidated means touched. Touched means paid.**
 
 | NVDA Up 10×, $100 | Plain perp | desk.sol |
 |---|:---:|:---:|
-| **Worst case** | −$100 | **−$43** |
+| **Worst case** | −$100 | **−$43**, shown before you sign |
 
-The sellers are tokenized-stock holders in a hedged vault, and that same balance is their margin.
+The people selling those refunds are tokenized-stock holders, earning from a hedged vault. Their
+balance never sits idle: it backs other traders' worst case, and it's margin for their own perp.
+One balance that holds, earns, backs refunds and trades.
 
 ---
 
 ## Problem
 
-| **$344M** | **$57.4M** | **"Not a precedent"** | **~$519 · ~2%** |
-|:---:|:---:|:---:|:---:|
-| lost by retail to liquidations on Hyperliquid's top 10 markets (AFT, 2026) | of longs liquidated in seconds by **one** off-hours SK hynix share (trade.xyz, Jul 2026) | how trade.xyz described paying traders back by hand | the average NVDAx holding, and what it earns. Idle. |
+You were right about the trade. NVDA closed higher. But at 3 a.m., while Nasdaq slept, one thin
+print dragged the perp through your liquidation price, and by the time the market woke up your
+position was gone. Not reduced. **Gone.** Your margin went to the exchange, and you got a
+notification.
 
-Liquidation takes everything. Tokenized-stock perps wick when Nasdaq is closed. Refunds are
-favors, and insurance funds protect the exchange, not you.
+That isn't a rare accident. It's how perps work:
+
+- **$344M** taken from retail by forced liquidations on Hyperliquid's ten biggest markets in 2026
+  (AFT). Not a dollar of it came back.
+- **One share.** That's all it took on trade.xyz in July: a single off-hours SK hynix print sent
+  the perp down ~18% and liquidated **$57.4M** of longs in seconds.
+- **"Not a precedent."** That's what trade.xyz said when it paid those traders back by hand. The
+  refund was a favor, and the favor came with a warning not to expect another.
+- **Insurance funds protect the exchange.** They exist so the venue survives your liquidation.
+  Nothing on any venue exists so that *you* do.
+
+Meanwhile the people holding tokenized stocks earn almost nothing: the average NVDAx holder has
+about **$519** sitting there at **~2%**. To trade it with leverage, they sell it, or wire USDC to
+someone else's app and start over.
+
+Traders lose everything to a wick nobody can see coming. Holders earn nothing on what they own.
+desk.sol fixes both with one trade.
 
 ---
 
