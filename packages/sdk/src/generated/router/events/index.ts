@@ -6,10 +6,12 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from "./coverPaid.js";
 export * from "./hourBookCreated.js";
 export * from "./hourPaid.js";
 export * from "./hourTaken.js";
 export * from "./perpClosed.js";
+export * from "./positionProtected.js";
 export * from "./protectionClaimed.js";
 export * from "./refundedTradeOpened.js";
 export * from "./touchMarketSet.js";

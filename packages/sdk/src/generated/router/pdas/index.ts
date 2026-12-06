@@ -7,5 +7,6 @@
  */
 
 export * from "./config.js";
+export * from "./cover.js";
 export * from "./hourConfig.js";
 export * from "./link.js";

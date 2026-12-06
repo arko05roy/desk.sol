@@ -74,7 +74,7 @@ export function Hero() {
           <span aria-hidden="true">Tokenized <StockCycler /><br />perps that pay you back.</span>
         </h1>
         <div className="hero-side">
-          <p className="hero-sub">Long Nvidia. Short Tesla. Call earnings night. Get liquidated, get paid.</p>
+          <p className="hero-sub">Long Nvidia. Short Tesla. Protect any trade in one tap. Get liquidated, get paid.</p>
           <div className="hero-ctas">
             <Link href="/app" className="btn btn-paper">Open the app</Link>
             <a href="#how" className="btn btn-ghost">How it works</a>

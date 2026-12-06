@@ -766,3 +766,8 @@ body:has(.app) { --gutter: 0px; }
 .tt-hold { grid-column: 1 / -1; font-size: 12px; color: var(--ash); }
 .tt-buy { position: absolute; right: 10px; bottom: 8px; font-size: 12px; font-weight: 600; color: var(--brand, inherit); text-decoration: none; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); }
 .tt-buy:hover { border-color: var(--line-2); }
+
+/* v4: Phoenix read-only panel */
+.tt-phx { margin-top: 32px; }
+.tt-phx-form { display: flex; gap: 8px; margin: 12px 0; }
+.tt-phx-form input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, #ddd); background: transparent; color: inherit; font: inherit; }

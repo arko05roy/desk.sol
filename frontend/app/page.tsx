@@ -27,10 +27,10 @@ const STATS = [
 ];
 
 const FEATURES = [
-  { img: "/brand/hero.png", pos: "50% 100%", t: "Pick anything.", b: "Nvidia, SpaceX, gold, oil. Any day of the week, including the two Wall Street takes off." },
+  { img: "/brand/hero.png", pos: "50% 100%", t: "Already in a trade? Protect it.", b: "One tap on any open position buys its own liquidation market. No reopening, no new trade. Phoenix mainnet positions are next." },
   { img: "/brand/reader-wave.jpg", pos: "60% 40%", t: "Your worst case is on the button.", b: "Refund $60, cost $3, before you sign. We don't bury numbers in the docs. We put them on the button." },
   { img: "/brand/monitor-meadow.jpg", pos: "50% 72%", t: "A prediction market on your own trade.", b: "Will this trade get liquidated? We price that question, sell you the answer and settle it on Phoenix's price." },
-  { img: null, pos: "", t: "Liquidated? Paid.", b: "The market resolves and USDC hits your wallet. Stock holders backed it and earned the fee. Everyone wins except the wick." },
+  { img: null, pos: "", t: "Liquidated? Paid.", b: "The market resolves and USDC hits your wallet. Stock holders backed it from a hedged vault and earned the fee. Everyone wins except the wick." },
 ];
 
 export default function Home() {

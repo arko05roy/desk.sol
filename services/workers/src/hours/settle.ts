@@ -4,6 +4,8 @@
  *   hour-claimer       claim_hour for every open HourPosition on a resolved hour (to the user).
  *   refund-claimer     claim_protection for every refunded trade whose touch market resolved
  *                      (v1's claimer only knows v1 protection markets).
+ *   cover-claimer      claim_cover for every open Cover whose touch market resolved (v4: cover
+ *                      bought for a position that was already open).
  *   hour-invariants    I1 debit ≤ amount; I2 liquidated ⇒ refunded; I3 every hour resolved by
  *                      its rule (replayed from price_posts) and paid accordingly; plus the vault
  *                      report (LP P&L and fees per hour, per symbol, by session and weekend).
@@ -11,7 +13,7 @@
 import { address, getBase58Decoder, getBase64Encoder, type Address, type Base58EncodedBytes, type KeyPairSigner } from "@solana/kit";
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { gte, hours, inArray, symbols, vaultLedger, type Db } from "@desk/db";
-import { buildClaimHour, momentAccounts, pmMarketAccounts, router, symbolLookupTableAddresses, tradeAccounts } from "@desk/sdk";
+import { buildClaimCover, buildClaimHour, momentAccounts, pmMarketAccounts, router, symbolLookupTableAddresses, tradeAccounts } from "@desk/sdk";
 import type { PmAmmVenue, SimClient } from "@desk/venues";
 import { log } from "../lib/chain.js";
 import { decodeMomentId, rpc, send } from "../lib/kit.js";
@@ -48,6 +50,9 @@ export const hourPositions = (program: Address) =>
   programAccounts(program, router.HOUR_POSITION_DISCRIMINATOR as Uint8Array, router.getHourPositionSize(), (b) => router.getHourPositionDecoder().decode(b));
 export const refundLinks = (program: Address) =>
   programAccounts(program, router.REFUND_LINK_DISCRIMINATOR as Uint8Array, router.getRefundLinkSize(), (b) => router.getRefundLinkDecoder().decode(b));
+
+export const covers = (program: Address) =>
+  programAccounts(program, router.COVER_DISCRIMINATOR as Uint8Array, router.getCoverSize(), (b) => router.getCoverDecoder().decode(b));
 
 const hoursByBook = async (db: Db, books: string[]): Promise<Map<string, HourRow>> =>
   new Map(books.length ? (await db.select().from(hours).where(inArray(hours.hourBook, books))).map((h) => [h.hourBook!, h]) : []);
@@ -133,6 +138,35 @@ export async function refundClaimer(ctx: SettleCtx): Promise<number> {
       claimed++;
     } catch (e) {
       log("refund-claimer", "claim failed", { trade: l.data.trade, hour: h.id, error: (e as Error).message.slice(0, 300) });
+    }
+  }
+  return claimed;
+}
+
+/** Covers: claim_cover once the touch market has resolved (YES pays, NO burns). */
+export async function coverClaimer(ctx: SettleCtx): Promise<number> {
+  const open = (await covers(ctx.routerProgram)).filter((c) => c.data.state === router.CoverState.Open);
+  if (!open.length) return 0;
+  const books = await hoursByBook(ctx.db, [...new Set(open.map((c) => c.data.hourBook))]);
+  let claimed = 0;
+  for (const c of open) {
+    const h = books.get(c.data.hourBook);
+    if (!h || !SETTLED_STATES.includes(h.state)) continue;
+    try {
+      const touch = await pmMarketAccounts({ mint: ctx.mint, market: c.data.pmMarket, marketCreator: ctx.creator.address });
+      const ix = await buildClaimCover({
+        programs: { router: ctx.routerProgram, sim: address(ctx.sim.program.programId.toBase58()) },
+        mint: ctx.mint,
+        touch,
+        caller: ctx.keeper,
+        user: c.data.user,
+        cover: c.address,
+      });
+      const tx = await send([ix], ctx.keeper);
+      log("cover-claimer", "claimed", { cover: c.address, position: c.data.position, hour: h.id, tx });
+      claimed++;
+    } catch (e) {
+      log("cover-claimer", "claim failed", { cover: c.address, hour: h.id, error: (e as Error).message.slice(0, 300) });
     }
   }
   return claimed;

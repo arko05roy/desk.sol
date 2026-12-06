@@ -11,7 +11,8 @@ import {
   type RefundWindow,
   type Side,
 } from "@desk/shared";
-import { DeskApiError } from "@desk/sdk";
+import { DeskApiError, type CoverQuote, type CoverView } from "@desk/sdk";
+import { PhoenixPanel } from "./PhoenixPanel";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -222,16 +223,7 @@ function Ticket({ m }: { m: PerpMarket }) {
   const now = useNow(1000);
   const [side, setSide] = useState<Side | null>(null);
   const [refundOn, setRefundOn] = useState(false);
-  // S4: pay a refunded trade with held tokens of another symbol (sold at mark in the same tx).
-  const [payWith, setPayWith] = useState<string | null>(null);
-  const stocks = useStocks(w.address);
-  const payable = useMemo(
-    () =>
-      (stocks.data?.stocks ?? []).filter(
-        (x) => x.symbol !== m.symbol && BigInt(x.held ?? "0") > BigInt(0),
-      ),
-    [stocks.data, m.symbol],
-  );
+  const payWith: string | null = null; // pay-with-stock is paused (2026-12-06)
   const lim = refundOn ? REFUND : PLAIN;
   const [preset, setPreset] = useState<number | null>(PLAIN.initial);
   const [custom, setCustom] = useState("");
@@ -721,27 +713,6 @@ function Ticket({ m }: { m: PerpMarket }) {
       {q && !isRefusal(q) && !q.tradable && (
         <p className="note note-info">{localReason(q.reason)} The numbers above are a preview.</p>
       )}
-      {refundOn && payable.length > 0 && (
-        <label className="qrow tt-paywith">
-          <span className="k">
-            Pay with
-            <span>Sells the tokens at the Phoenix price in the same step</span>
-          </span>
-          <select
-            className="num v"
-            value={payWith ?? ""}
-            onChange={(e) => setPayWith(e.target.value || null)}
-            aria-label="Pay with"
-          >
-            <option value="">USDC</option>
-            {payable.map((x) => (
-              <option key={x.symbol} value={x.symbol}>
-                {x.ticker} ({Number(BigInt(x.held ?? "0")) / 1e6} held)
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {refundOn && win && (
         <p className="note note-info">
           This refund window runs to {clock(win.endTs)}. The trade closes by {clock(win.closeBy)} if
@@ -785,7 +756,43 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
   const refunded = usePositions(w.address);
   const [busy, setBusy] = useState<string | null>(null);
   const [fail, setFail] = useState<{ id: string; text: string } | null>(null);
+  const [covers, setCovers] = useState<CoverView[]>([]);
+  const [offer, setOffer] = useState<CoverQuote | null>(null);
+  useEffect(() => {
+    if (!w.address) return;
+    api.covers(w.address).then((r) => setCovers(r.covers)).catch(() => {});
+  }, [w.address, busy]);
   if (!w.address) return null;
+  const coverOf = new Map(covers.filter((c) => c.state === "OPEN").map((c) => [c.position, c]));
+
+  async function quoteCover(id: string) {
+    setBusy(id);
+    setFail(null);
+    try {
+      const q = await api.coverQuote(id);
+      if (!q.protectable) setFail({ id, text: q.reason ?? "This position can't be protected right now." });
+      else setOffer(q);
+    } catch (e) {
+      setFail({ id, text: failText(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function protect(q: CoverQuote) {
+    if (!w.address || !q.quoteId) return;
+    setBusy(q.tradeId);
+    setFail(null);
+    try {
+      const { tx } = await api.buildCover(q.quoteId, w.address);
+      await sendTransaction(await w.signTransaction(fromBase64(tx)));
+      setOffer(null);
+    } catch (e) {
+      setFail({ id: q.tradeId, text: failText(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
   const px = new Map(markets.map((m) => [m.symbol, m.price]));
   const livePerps = (perps.data ?? []).filter((t) => t.state === "LIVE" || t.state === "SIGNED");
   const liveRefunded = (refunded.data ?? []).filter(
@@ -831,6 +838,10 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
             busy={busy === t.id}
             onClose={() => close("perp", t.id)}
             fail={fail?.id === t.id ? fail.text : null}
+            cover={coverOf.get(t.position) ?? null}
+            offer={offer?.tradeId === t.id ? offer : null}
+            onProtect={() => (offer?.tradeId === t.id ? protect(offer) : quoteCover(t.id))}
+            onCancel={() => setOffer(null)}
           />
         ))}
         {liveRefunded.map((p) => (
@@ -866,6 +877,7 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
       <p className="fine2">
         Refunded trades also show in <Link href="/app/trades">Your trades</Link>.
       </p>
+      <PhoenixPanel wallet={w.address} />
     </section>
   );
 }
@@ -876,12 +888,20 @@ function PerpRow({
   busy,
   onClose,
   fail,
+  cover,
+  offer,
+  onProtect,
+  onCancel,
 }: {
   t: PerpTradeView;
   mark: number | null;
   busy: boolean;
   onClose: () => void;
   fail: string | null;
+  cover: CoverView | null;
+  offer: CoverQuote | null;
+  onProtect: () => void;
+  onCancel: () => void;
 }) {
   const pnl = t.pnl ? toUsd(t.pnl) : null;
   return (
@@ -889,9 +909,11 @@ function PerpRow({
       <Ticker symbol={t.symbol} />
       <span className="mrow-name">
         <b>
-          {t.symbol} {t.side === "UP" ? "Up" : "Down"} {t.leverage}×
+          {t.symbol} {t.side === "UP" ? "Up" : "Down"} {t.leverage}×{" "}
+          {cover && <span className="pill pill-live">Protected</span>}
         </b>
         <span className="num">
+          {cover && <>pays {usdBase(cover.refund)} if {price(cover.level)} is hit · </>}
           {usdBase(t.margin)} margin · entry{" "}
           {t.entryPrice !== null ? price(t.entryPrice) : "confirming"} · liq{" "}
           {t.liqPrice !== null ? price(t.liqPrice) : "n/a"}
@@ -911,6 +933,21 @@ function PerpRow({
       >
         {busy ? "Closing…" : "Close"}
       </button>
+      {!cover && t.state === "LIVE" && (
+        <button type="button" className="abtn abtn-signal" disabled={busy} onClick={onProtect}>
+          {busy ? "Pricing…" : offer ? `Pay ${usdBase(offer.premium!)}` : "Protect"}
+        </button>
+      )}
+      {offer && (
+        <p className="note note-info tt-pos-fail">
+          Pay {usdBase(offer.premium!)} now. If {t.symbol} touches {price(offer.level)} before{" "}
+          {clock(offer.windowEnd)}, you get {usdBase(offer.refund!)}, liquidated or not. Your
+          position stays yours.{" "}
+          <button type="button" className="textlink" onClick={onCancel}>
+            Not now
+          </button>
+        </p>
+      )}
       {fail && (
         <p className="note note-bad tt-pos-fail" role="alert">
           {fail}

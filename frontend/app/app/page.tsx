@@ -1,10 +1,6 @@
-import { Suspense } from "react";
-import { Calendar, CalendarSkeleton } from "@/components/app/Calendar";
+import { redirect } from "next/navigation";
 
-export default function ThisWeek() {
-  return (
-    <Suspense fallback={<CalendarSkeleton />}>
-      <Calendar />
-    </Suspense>
-  );
+/** Trade is the home of the app; earnings moments are paused (2026-12-06). */
+export default function AppHome() {
+  redirect("/app/trade");
 }

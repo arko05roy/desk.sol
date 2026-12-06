@@ -131,7 +131,7 @@ async function hourRow(deps: Deps, id: string): Promise<HourRow | undefined> {
 async function symbolRow(deps: Deps, symbol: string): Promise<SymbolRow | undefined> {
   return (await deps.db.select().from(symbols).where(eq(symbols.symbol, symbol)))[0];
 }
-async function hourBook(deps: Deps, row: HourRow) {
+export async function hourBook(deps: Deps, row: HourRow) {
   if (!row.hourBook) return null;
   const a = await router.fetchMaybeHourBook(deps.chain.rpc, address(row.hourBook));
   return a.exists ? a.data : null;
@@ -210,7 +210,7 @@ async function upcomingView(deps: Deps, sym: SymbolRow, startS: number, lenS: nu
 }
 
 /** The level and market for a side: down touch for Up trades, up touch for Down trades. */
-function touchFor(side: "UP" | "DOWN", book: router.HourBook | null) {
+export function touchFor(side: "UP" | "DOWN", book: router.HourBook | null) {
   const market = side === "UP" ? book?.touchDownMarket : book?.touchUpMarket;
   const level = side === "UP" ? book?.downLevelE8 : book?.upLevelE8;
   return market && market !== DEFAULT_PUBKEY ? { market: market as string, levelE8: level! } : null;
@@ -313,7 +313,7 @@ async function ensureSymbolTable(deps: Deps, sym: SymbolRow): Promise<{ table: A
 }
 
 /** Lazily creates this hour's touch market for a side (PRD v2 §3.2.6). Idempotent. */
-async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Promise<{ market: string; levelE8: bigint; created: boolean; tx: string | null }> {
+export async function prepareTouch(deps: Deps, row: HourRow, side: "UP" | "DOWN"): Promise<{ market: string; levelE8: bigint; created: boolean; tx: string | null }> {
   const book = await hourBook(deps, row);
   if (!book) throw new HttpError(409, "Opening this hour. Try again in a few seconds.");
   const existing = touchFor(side, book);

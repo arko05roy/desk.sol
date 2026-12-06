@@ -188,3 +188,39 @@ pub struct RefundLink {
     pub liq_price_e8: u64,
     pub bump: u8,
 }
+
+// ------------------------------------------------------------------ v4: cover for open positions
+
+pub const COVER_SEED: &[u8] = b"cover";
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub enum CoverState {
+    Open,
+    Paid,
+}
+
+/// Cover bought for an already-open sim position, for one refund window.
+/// Seeds `["cover", position, hour_book]`. Owns the escrow (USDC, YES, NO) so the payout
+/// needs no user signature. Exists only if the refund-level check passed (I2).
+#[account]
+#[derive(InitSpace)]
+pub struct Cover {
+    pub user: Pubkey,
+    pub position: Pubkey,
+    pub hour_book: Pubkey,
+    pub pm_market: Pubkey,
+    pub side: desk_perp_sim::Side,
+    pub level_e8: u64,
+    /// The position's liquidation price when covered (evidence; at or beyond `level_e8`).
+    pub liq_price_e8: u64,
+    pub premium: u64,
+    /// Exact USDC that left the wallet (≤ premium).
+    pub debit: u64,
+    /// YES tokens bought; each pays 1 USDC base unit if the level is touched.
+    pub yes_amount: u64,
+    pub payout: u64,
+    pub state: CoverState,
+    pub opened_at: i64,
+    pub settled_at: i64,
+    pub bump: u8,
+}

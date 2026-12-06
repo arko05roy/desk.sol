@@ -10,16 +10,17 @@ Last updated: 2026-12-06 (Stocks + Earn: holders back the refunds; see sections 
 
 ## 0. TL;DR
 
-- **What:** desk.sol is a consumer trading app on Solana for **US stocks, gold, oil and FX**, open **every day of the week, weekends included**. It does two things:
-  1. **Earnings moments (home):** a weekly calendar of earnings reports. Pick a moment, pick a side, see your max loss before you click; the trade settles itself after the event.
-  2. **Trade:** go up or down with leverage on any of 59 Phoenix markets. Flip on **"Refund if liquidated"** and, if a wick liquidates you, a **refund** pays you back.
-  3. **Stocks:** buy a token of any of the 59 markets, then switch it to **Earn**. Holders back the refunds and earn from them.
+- **What:** desk.sol is liquidation protection for Phoenix perps on Solana (**US stocks, gold, oil, FX**, open every day). Locked 2026-12-06:
+  1. **Trade (home):** go up or down with leverage. Flip on **"Refund if liquidated"** and, if a wick liquidates you, a **refund** pays you back.
+  2. **Protect any position:** one tap on a position you already hold buys its own liquidation market (`protect_position`; the on-chain check proves liquidation ⇒ touch ⇒ paid). Devnet: positions on desk.sol's sim. Phoenix mainnet positions are shown read-only (trader state API) until mainnet routing.
+  3. **Earn:** deposit a stock; the vault hedges it and sells the cover. Holders earn cover fees + funding. (Test stock tokens exist only as the way in.)
+  - **Paused 2026-12-06:** earnings moments, pay-with-stock, standalone stock buying, mainnet routing.
 - **Who:** retail traders **outside the US** who trade US stocks and commodities at night and on weekends. First audience: **Asia's US-stock night traders** (Korea, Southeast Asia, India).
 - **Why now:**
   - Retail traders lost **$344M** to forced liquidations on Hyperliquid's ten biggest markets, and no venue refunds a liquidation.
   - Phoenix now publishes stock and commodity prices **24/7**, and the pm-AMM was built for short-lived outcome markets.
-- **How it works:** a refunded trade is an isolated-margin Phoenix perp plus a pm-AMM outcome token that pays if price touches the liquidation level, settled on the same Phoenix mark. Both legs go in one transaction. Earnings moments use the same two legs, sized so the max loss is known up front.
-- **Business:** a builder fee on every perp we route, plus a 1% creator fee on every outcome market we open (refunds and earnings moments).
+- **How it works:** a refunded trade is an isolated-margin Phoenix perp plus a pm-AMM outcome token that pays if price touches the liquidation level, settled on the same Phoenix mark. Both legs go in one transaction.
+- **Business:** a builder fee on every perp we route, plus a 1% creator fee on every outcome market we open (refunds and covers).
 - **One line for investors:** *Hyperliquid liquidates you. desk.sol refunds you. And it's open on Sunday.*
 
 ---

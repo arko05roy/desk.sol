@@ -50,11 +50,11 @@ export function StocksTab() {
   );
   const s = list.find((x) => x.symbol === symbol) ?? null;
   const [view, setView] = useState<"trade" | "earn">(() =>
-    params.get("view") === "earn" ? "earn" : "trade",
+    params.get("view") === "buy" ? "trade" : "earn",
   );
   function go(next: "trade" | "earn") {
     setView(next);
-    router.replace(`/app/stocks?s=${symbol}${next === "earn" ? "&view=earn" : ""}`, {
+    router.replace(`/app/stocks?s=${symbol}${next === "trade" ? "&view=buy" : ""}`, {
       scroll: false,
     });
   }
@@ -62,7 +62,7 @@ export function StocksTab() {
   function pick(next: string, nextSide?: StockSide) {
     setSymbol(next);
     if (nextSide) setSide(nextSide);
-    router.replace(`/app/stocks?s=${next}${nextSide === "SELL" ? "&side=sell" : ""}`, {
+    router.replace(`/app/stocks?s=${next}&view=buy${nextSide === "SELL" ? "&side=sell" : ""}`, {
       scroll: false,
     });
     if (nextSide) window.scrollTo({ top: 0, behavior: "smooth" });
@@ -72,25 +72,25 @@ export function StocksTab() {
     <div className="awrap page-top">
       <div className="ptitle">
         <div>
-          <h1>Stocks</h1>
+          <h1>Earn</h1>
           <p className="dim">
-            Buy a test token of any listed stock, commodity or currency at the Phoenix price. Sell
-            it back any time.
+            Deposit a stock. The vault hedges it and sells liquidation cover to traders, so you
+            earn the cover fees and funding without taking the price risk.
           </p>
         </div>
       </div>
 
-      <div className="sw-tabs ev-switch" role="tablist" aria-label="Trade or earn">
+      <div className="sw-tabs ev-switch" role="tablist" aria-label="Earn or get test stock">
+        <button type="button" role="tab" aria-selected={view === "earn"} onClick={() => go("earn")}>
+          Deposit
+        </button>
         <button
           type="button"
           role="tab"
           aria-selected={view === "trade"}
           onClick={() => go("trade")}
         >
-          Trade
-        </button>
-        <button type="button" role="tab" aria-selected={view === "earn"} onClick={() => go("earn")}>
-          Earn
+          Get test stock
         </button>
       </div>
 
@@ -100,7 +100,7 @@ export function StocksTab() {
           stocks={list}
           onPick={(x) => (
             setSymbol(x),
-            router.replace(`/app/stocks?s=${x}&view=earn`, { scroll: false })
+            router.replace(`/app/stocks?s=${x}`, { scroll: false })
           )}
           onChanged={() => (stocks.reload(), bal.reload())}
         />

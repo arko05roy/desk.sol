@@ -7,7 +7,7 @@ use anchor_lang::{prelude::Pubkey, AccountDeserialize, InstructionData, ToAccoun
 use desk_perp_sim::{accounts as sim_acc, instruction as sim_ix, MarketParams, PriceSource, Side};
 use desk_router::{
     accounts as acc, instruction as ix, ConfigArgs, EventTrade, HourBook, HourConfigArgs, HourPosition, HourPositionState, InitHourBookArgs,
-    OpenArgs, RefundLink, TakeHourArgs, TouchDir, TradeState,
+    Cover, CoverState, OpenArgs, ProtectArgs, RefundLink, TakeHourArgs, TouchDir, TradeState,
 };
 use litesvm::LiteSVM;
 use litesvm_token::{get_spl_account, spl_token::state::Account as TokenAccount, CreateAssociatedTokenAccount, CreateMint, MintTo};
@@ -1077,6 +1077,189 @@ fn refund_only_window() {
     // No Up/Down market: an Hourly take against this window fails.
     let none = Hour { book, updown: Pm { market: SYSTEM, yes: SYSTEM, no: SYSTEM, vault: SYSTEM } };
     assert!(e.take(&u, &none, 2, Side::Up, 5 * USDC, 1).is_err());
+}
+
+// ------------------------------------------------------------------ v4: cover for open positions
+
+impl Env {
+    /// A plain sim position opened outside the router (the "position from anywhere" case).
+    fn open_plain(&mut self, u: &User, nonce: u64, side: Side, margin: u64, leverage_bps: u32) -> Pubkey {
+        let user = u.kp.pubkey();
+        let position = pda(&[b"position", user.as_ref(), &nonce.to_le_bytes()], &desk_perp_sim::ID);
+        let ixn = Instruction {
+            program_id: desk_perp_sim::ID,
+            accounts: sim_acc::OpenIsolated {
+                payer: user,
+                owner: user,
+                config: self.sim_config,
+                market: self.sim_market,
+                position,
+                owner_token: u.ata,
+                vault: self.sim_vault,
+                mint: self.mint,
+                oracle: None,
+                token_program: TOKEN,
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: sim_ix::OpenIsolated { nonce, side, margin, leverage_bps, delegate: Pubkey::default() }.data(),
+        };
+        self.send(&[ixn], &[&u.kp]).unwrap();
+        position
+    }
+
+    fn cover_addr(position: &Pubkey, h: &Hour) -> Pubkey {
+        pda(&[b"cover", position.as_ref(), h.book.as_ref()], &desk_router::ID)
+    }
+
+    fn protect(&mut self, u: &User, h: &Hour, touch: &Pm, position: &Pubkey, premium: u64) -> Result<Pubkey, String> {
+        let c = Self::cover_addr(position, h);
+        let ixn = Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::ProtectPosition {
+                user: u.kp.pubkey(),
+                config: self.config,
+                hour_config: pda(&[b"hour_config"], &desk_router::ID),
+                hour_book: h.book,
+                sim_market: self.sim_market,
+                sim_position: *position,
+                cover: c,
+                user_usdc: u.ata,
+                mint: self.mint,
+                pm_program: PM,
+                pm_market: touch.market,
+                yes_mint: touch.yes,
+                no_mint: touch.no,
+                pm_vault: touch.vault,
+                escrow_usdc: ata(&c, &self.mint),
+                escrow_yes: ata(&c, &touch.yes),
+                escrow_no: ata(&c, &touch.no),
+                dao_usdc: ata(&DAO, &self.mint),
+                creator_usdc: ata(&self.creator.pubkey(), &self.mint),
+                token_program: TOKEN,
+                associated_token_program: ATA,
+                system_program: SYSTEM,
+            }
+            .to_account_metas(None),
+            data: ix::ProtectPosition { args: ProtectArgs { premium, min_yes_out: 1 } }.data(),
+        };
+        let cu = self.send(&[cu_limit(1_400_000), ixn], &[&u.kp])?;
+        println!("protect_position: {cu} CU");
+        Ok(c)
+    }
+
+    fn cover(&self, c: &Pubkey) -> Cover {
+        Cover::try_deserialize(&mut self.svm.get_account(c).unwrap().data.as_slice()).unwrap()
+    }
+
+    fn claim_cover(&mut self, caller: &Keypair, u: &User, touch: &Pm, c: &Pubkey) -> Result<u64, String> {
+        let ixn = Instruction {
+            program_id: desk_router::ID,
+            accounts: acc::ClaimCover {
+                caller: caller.pubkey(),
+                config: self.config,
+                cover: *c,
+                user: u.kp.pubkey(),
+                user_usdc: u.ata,
+                mint: self.mint,
+                pm_program: PM,
+                pm_market: touch.market,
+                yes_mint: touch.yes,
+                no_mint: touch.no,
+                pm_vault: touch.vault,
+                escrow_usdc: ata(c, &self.mint),
+                escrow_yes: ata(c, &touch.yes),
+                escrow_no: ata(c, &touch.no),
+                token_program: TOKEN,
+            }
+            .to_account_metas(None),
+            data: ix::ClaimCover {}.data(),
+        };
+        self.send(&[cu_limit(1_400_000), ixn], &[caller])
+    }
+}
+
+/// A position opened directly on the sim is covered afterwards; the level check guards it;
+/// a liquidation pays the cover; the position stays the user's throughout.
+#[test]
+fn protect_existing_position() {
+    let mut e = Env::new();
+    e.hours();
+    let h = e.hour(140);
+    let down_touch = e.create_pm_market_at(141, 300 * USDC, HOUR_END, 1_000);
+    let up_touch = e.create_pm_market_at(142, 300 * USDC, HOUR_END, 1_000);
+    e.set_touch(&h, TouchDir::Down, &down_touch.market, 85 * 100_000_000).unwrap();
+    e.set_touch(&h, TouchDir::Up, &up_touch.market, 115 * 100_000_000).unwrap();
+    let u = e.user(500 * USDC);
+    let other = e.user(500 * USDC);
+
+    // 10x long: liquidation ≈ 7.5% away, inside the 15% level → refused.
+    let p10 = e.open_plain(&u, 1, Side::Up, 10 * USDC, 100_000);
+    let before = e.balance(&u.ata);
+    assert_err(e.protect(&u, &h, &down_touch, &p10, 3 * USDC), "LiquidationInsideLevel");
+    assert_eq!(e.balance(&u.ata), before);
+
+    // 5x long passes; wrong-side market and someone else's position are refused.
+    let p5 = e.open_plain(&u, 2, Side::Up, 10 * USDC, 50_000);
+    assert_err(e.protect(&u, &h, &up_touch, &p5, 3 * USDC), "NotTouchMarket");
+    assert_err(e.protect(&other, &h, &down_touch, &p5, 3 * USDC), "AccountMismatch");
+    assert_err(e.protect(&u, &h, &down_touch, &p5, CAP + 1), "MaxLossCap");
+    let before = e.balance(&u.ata);
+    let c = e.protect(&u, &h, &down_touch, &p5, 3 * USDC).unwrap();
+    let cv = e.cover(&c);
+    assert_eq!((cv.user, cv.position, cv.hour_book, cv.level_e8, cv.state), (u.kp.pubkey(), p5, h.book, 85 * 100_000_000, CoverState::Open));
+    assert!(cv.liq_price_e8 <= cv.level_e8 && cv.liq_price_e8 > 0);
+    assert_eq!(cv.debit, 3 * USDC);
+    assert_eq!(e.balance(&u.ata), before - 3 * USDC);
+    assert!(cv.yes_amount > 3 * USDC, "10% touch market pays several × the premium");
+    // One cover per position per window.
+    assert!(e.protect(&u, &h, &down_touch, &p5, 3 * USDC).is_err());
+
+    // A 5x short is covered by the Up market.
+    let ps = e.open_plain(&u, 3, Side::Down, 10 * USDC, 50_000);
+    let cs = e.protect(&u, &h, &up_touch, &ps, 2 * USDC).unwrap();
+
+    // Price crashes 20%: the long is liquidated (by anyone, directly on the sim).
+    e.set_time(HOUR_START + 600);
+    e.set_price(PX * 80 / 100);
+    let s = e.stranger();
+    let liq = Instruction {
+        program_id: desk_perp_sim::ID,
+        accounts: sim_acc::Settle {
+            signer: s.pubkey(),
+            config: e.sim_config,
+            market: e.sim_market,
+            position: p5,
+            owner: u.kp.pubkey(),
+            owner_token: u.ata,
+            vault: e.sim_vault,
+            mint: e.mint,
+            oracle: None,
+            token_program: TOKEN,
+        }
+        .to_account_metas(None),
+        data: sim_ix::Liquidate {}.data(),
+    };
+    e.send(&[liq], &[&s]).unwrap();
+
+    // Not claimable before resolution; refund cutoff blocks new covers.
+    assert_err(e.claim_cover(&s, &u, &down_touch, &c), "NotResolved");
+    e.set_time(HOUR_END - REFUND_CUTOFF as i64);
+    let p9 = e.open_plain(&u, 9, Side::Up, 10 * USDC, 50_000);
+    assert_err(e.protect(&u, &h, &down_touch, &p9, USDC), "HourCutoff");
+
+    // Window ends: down touched (YES), up not touched (NO).
+    e.set_time(HOUR_END + 5);
+    e.resolve_market(&down_touch.market, true);
+    e.resolve_market(&up_touch.market, false);
+    let before = e.balance(&u.ata);
+    e.claim_cover(&s, &u, &down_touch, &c).unwrap();
+    let cv = e.cover(&c);
+    assert_eq!((cv.state, cv.payout), (CoverState::Paid, cv.yes_amount));
+    assert_eq!(e.balance(&u.ata), before + cv.yes_amount, "liquidated ⇒ touched ⇒ paid");
+    e.claim_cover(&s, &u, &up_touch, &cs).unwrap();
+    assert_eq!(e.cover(&cs).payout, 0);
+    assert!(e.claim_cover(&s, &u, &down_touch, &c).is_err(), "no second claim");
 }
 
 /// Tiny deterministic RNG (no extra dev-dependency).

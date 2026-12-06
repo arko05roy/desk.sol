@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/node";
 import Fastify from "fastify";
 import type { Deps } from "./deps.js";
 import { buildOpenApi } from "./openapi.js";
+import { coverRoutes } from "./routes/cover.js";
 import { cronRoutes } from "./routes/cron.js";
 import { liveRoutes } from "./routes/live.js";
 import { INVARIANT_KEY, publicRoutes } from "./routes/public.js";
@@ -43,6 +44,7 @@ export async function buildServer(deps: Deps) {
     await cronRoutes(a, deps);
     await hoursRoutes(a, deps);
     await perpsRoutes(a, deps);
+    await coverRoutes(a, deps);
     await stocksRoutes(a, deps);
     await earnRoutes(a, deps);
   });

@@ -7,6 +7,7 @@
  */
 
 export * from "./config.js";
+export * from "./cover.js";
 export * from "./eventTrade.js";
 export * from "./hourBook.js";
 export * from "./hourConfig.js";

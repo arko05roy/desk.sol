@@ -7,6 +7,7 @@
  */
 
 export * from "./configParams.js";
+export * from "./coverState.js";
 export * from "./hourPositionState.js";
 export * from "./priceSource.js";
 export * from "./side.js";

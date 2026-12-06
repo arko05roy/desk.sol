@@ -11,9 +11,8 @@ import { useWallet } from "@/lib/wallet";
 import { Dialog } from "./Dialog";
 
 const LINKS = [
-  { href: "/app", label: "This week" },
   { href: "/app/trade", label: "Trade" },
-  { href: "/app/stocks", label: "Stocks" },
+  { href: "/app/stocks", label: "Earn" },
   { href: "/app/trades", label: "Your trades" },
 ];
 

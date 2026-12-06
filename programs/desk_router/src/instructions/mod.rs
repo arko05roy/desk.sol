@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod claim;
 pub mod close;
+pub mod cover;
 pub(crate) mod escrow;
 pub mod hour;
 pub mod open;
@@ -8,6 +9,7 @@ pub mod open;
 pub use admin::*;
 pub use claim::*;
 pub use close::*;
+pub use cover::*;
 pub use hour::*;
 pub use open::*;
 

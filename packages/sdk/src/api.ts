@@ -124,6 +124,10 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
     perpQuote: (req: PerpQuoteRequest) => call<PerpQuote>("POST", "/perps/quote", req),
     buildPerp: (req: PerpBuildRequest) => call<PerpBuildResponse>("POST", "/perps/build", req),
     perpSubmitted: (id: string, signature: string) => call<PerpTradeView>("POST", `/perps/${enc(id)}/submitted`, { signature }),
+    coverQuote: (tradeId: string) => call<CoverQuote>("POST", "/cover/quote", { tradeId }),
+    buildCover: (quoteId: string, user: string) => call<{ cover: string; tx: string }>("POST", "/cover/build", { quoteId, user }),
+    covers: (user: string) => call<{ covers: CoverView[] }>("GET", `/cover?user=${enc(user)}`),
+    phoenixPositions: (wallet: string) => call<{ wallet: string; positions: PhoenixPositionView[] }>("GET", `/cover/phoenix?wallet=${enc(wallet)}`),
     closePerp: (id: string, user: string) => call<CloseResponse>("POST", `/perps/${enc(id)}/close`, { user }),
     perpClosed: (id: string, signature: string) => call<PerpTradeView>("POST", `/perps/${enc(id)}/closed`, { signature }),
     perpPositions: (user: string) => call<PerpTradeList>("GET", `/perps/positions?user=${enc(user)}`).then((r) => r.trades),
@@ -148,3 +152,40 @@ export function deskApi(baseUrl: string, init: { fetch?: typeof fetch; headers?:
   };
 }
 export type DeskApi = ReturnType<typeof deskApi>;
+
+// ─── v4 cover ───────────────────────────────────────────────────────────────────────────
+export interface CoverQuote {
+  tradeId: string;
+  symbol: string;
+  side: "UP" | "DOWN";
+  liqPrice: number;
+  level: number;
+  windowEnd: string;
+  protectable: boolean;
+  reason?: string;
+  quoteId?: string;
+  /** Base units. */
+  premium?: string;
+  refund?: string;
+}
+export interface CoverView {
+  cover: string;
+  position: string;
+  side: "UP" | "DOWN";
+  level: number;
+  liqPrice: number;
+  premium: string;
+  refund: string;
+  payout: string;
+  state: "OPEN" | "PAID";
+  openedAt: string;
+}
+export interface PhoenixPositionView {
+  symbol: string;
+  side: "UP" | "DOWN";
+  entryPrice: number;
+  liqPrice: number | null;
+  value: number | null;
+  protectable: false;
+  reason: string;
+}

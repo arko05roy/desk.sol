@@ -102,4 +102,17 @@ pub mod desk_router {
     pub fn register_refunded_trade(ctx: Context<RegisterRefundedTrade>) -> Result<()> {
         hour::handle_register_refunded_trade(ctx)
     }
+
+    // ---- v4: cover for positions that are already open
+
+    /// User. Buys a refund window's touch-market YES for one of their open positions,
+    /// after checking its liquidation price sits at or beyond the level (I2).
+    pub fn protect_position(ctx: Context<ProtectPosition>, args: ProtectArgs) -> Result<()> {
+        cover::handle_protect_position(ctx, args)
+    }
+
+    /// Anyone, once the touch market is resolved. Pays the user.
+    pub fn claim_cover(ctx: Context<ClaimCover>) -> Result<()> {
+        cover::handle_claim_cover(ctx)
+    }
 }

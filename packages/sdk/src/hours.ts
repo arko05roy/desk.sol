@@ -229,3 +229,90 @@ export async function buildOpenRefundedTrade(
   return { trade: open.trade, position: open.position, link, moment, instructions: [...open.instructions, reg] };
 }
 
+
+// ─── v4: cover for positions that are already open ──────────────────────────────────────
+
+/** `["cover", position, hour_book]`. */
+export const coverAddress = (routerProgram: Address, position: Address, hourBook: Address) =>
+  pda(routerProgram, [utf8("cover"), enc.encode(position) as Uint8Array, enc.encode(hourBook) as Uint8Array]);
+
+/** `protect_position`: the swap on a far touch market alone can pass 500k CU on devnet. */
+export const PROTECT_CU_LIMIT = 1_400_000;
+
+export interface ProtectPositionParams {
+  programs: Programs;
+  mint: Address;
+  hourBook: Address;
+  simMarket: Address;
+  /** The user's open sim position (from anywhere, not only desk.sol's Trade tab). */
+  simPosition: Address;
+  /** The window's touch market for the position's side. */
+  touch: PmMarketAccounts;
+  user: TransactionSigner;
+  premium: bigint;
+  minYesOut: bigint;
+}
+
+/** A CU limit, then `protect_position`. */
+export async function buildProtectPosition(p: ProtectPositionParams): Promise<{ cover: Address; instructions: Instruction[] }> {
+  const r = p.programs.router;
+  const cover = await coverAddress(r, p.simPosition, p.hourBook);
+  const ix = await router.getProtectPositionInstructionAsync(
+    {
+      user: p.user,
+      config: await pda(r, [utf8("config")]),
+      hourConfig: await hourConfigAddress(r),
+      hourBook: p.hourBook,
+      simMarket: p.simMarket,
+      simPosition: p.simPosition,
+      cover,
+      userUsdc: await ata(p.user.address, p.mint),
+      mint: p.mint,
+      pmProgram: p.programs.pm ?? PMAMM_PROGRAM_ADDRESS,
+      pmMarket: p.touch.market,
+      yesMint: p.touch.yesMint,
+      noMint: p.touch.noMint,
+      pmVault: p.touch.vault,
+      escrowUsdc: await ata(cover, p.mint),
+      escrowYes: await ata(cover, p.touch.yesMint),
+      escrowNo: await ata(cover, p.touch.noMint),
+      daoUsdc: p.touch.daoUsdc,
+      creatorUsdc: p.touch.creatorUsdc,
+      premium: p.premium,
+      minYesOut: p.minYesOut,
+    },
+    { programAddress: r },
+  );
+  return { cover, instructions: [getSetComputeUnitLimitInstruction({ units: PROTECT_CU_LIMIT }), ix] };
+}
+
+/** Permissionless `claim_cover` (the claimer worker sends it). */
+export async function buildClaimCover(p: {
+  programs: Programs;
+  mint: Address;
+  touch: PmMarketAccounts;
+  caller: TransactionSigner;
+  user: Address;
+  cover: Address;
+}): Promise<Instruction> {
+  const r = p.programs.router;
+  return router.getClaimCoverInstruction(
+    {
+      caller: p.caller,
+      config: await pda(r, [utf8("config")]),
+      cover: p.cover,
+      user: p.user,
+      userUsdc: await ata(p.user, p.mint),
+      mint: p.mint,
+      pmProgram: p.programs.pm ?? PMAMM_PROGRAM_ADDRESS,
+      pmMarket: p.touch.market,
+      yesMint: p.touch.yesMint,
+      noMint: p.touch.noMint,
+      pmVault: p.touch.vault,
+      escrowUsdc: await ata(p.cover, p.mint),
+      escrowYes: await ata(p.cover, p.touch.yesMint),
+      escrowNo: await ata(p.cover, p.touch.noMint),
+    },
+    { programAddress: r },
+  );
+}
