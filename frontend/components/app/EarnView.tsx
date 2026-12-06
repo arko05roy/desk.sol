@@ -9,6 +9,7 @@ import { useEarn } from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
 import { Dialog } from "./Dialog";
+import { toast, Toaster } from "./Toast";
 import { assetName } from "./hour-ui";
 import { brandColor, Ticker } from "./moment-ui";
 import { ATTEST, Glass } from "./TradeSheet";
@@ -74,6 +75,8 @@ export function EarnView({
     const v = vaults.find((x) => x.symbol === symbol) ?? null;
     const s = stocks.find((x) => x.symbol === symbol) ?? null;
     return (
+      <>
+      <Toaster />
       <VaultPage
         symbol={symbol}
         v={v}
@@ -84,6 +87,7 @@ export function EarnView({
         onOpen={onOpen}
         onDone={() => (earn.reload(), onChanged())}
       />
+      </>
     );
   }
 
@@ -899,8 +903,17 @@ function EarnReview({
       setStep("sign");
       const signed = await w.signTransaction(fromBase64(built.tx));
       setStep("send");
-      setTx(await sendTransaction(signed));
+      const sig = await sendTransaction(signed);
+      setTx(sig);
       setPhase("done");
+      toast({
+        title: deposit ? "Deposit successful" : "Withdrawal successful",
+        body: deposit
+          ? `${fmtTokens(built.tokens)} ${s.ticker} (${usdBase(built.value)}) is now earning.`
+          : `${fmtTokens(built.tokens)} ${s.ticker} and ${usdBase(built.usdc)} sent to your wallet.`,
+        href: explorerTx(sig),
+        link: "View transaction",
+      });
       onDone();
     } catch (e) {
       setFail(failText(e));
@@ -1029,6 +1042,7 @@ function VaultPanel({ v }: { v: EarnVault }) {
   return (
     <section className="ev-panel" aria-label={`${v.ticker} vault details`}>
       <h2 className="vp-h">How this vault earns</h2>
+      {v.you && <YouBox v={v} />}
       <div className="ev-groups">
         <dl className="ev-dl">
           <h3 className="label">Holdings</h3>
@@ -1067,15 +1081,46 @@ function VaultPanel({ v }: { v: EarnVault }) {
           <Item k="APY so far" v={v.apySoFar !== null ? apr(v.apySoFar) : "too early"} />
         </dl>
       </div>
-      {v.you && (
-        <div className="ev-you">
-          <span className="label">You</span>
-          <span className="num">
-            {usdBase(v.you.value)} earning · {signedUsd(toUsd(v.you.earned))} so far
-          </span>
-        </div>
-      )}
     </section>
+  );
+}
+
+function YouBox({ v }: { v: EarnVault }) {
+  const you = v.you!;
+  const earned = BigInt(you.earned);
+  const total = Number(v.tokensUsd);
+  const share = total > 0 ? (Number(you.value) / total) * 100 : 0;
+  return (
+    <div className="ev-you">
+      <div className="ev-you-top">
+        <span className="label">Your position</span>
+        <span className="ev-you-live">
+          <i aria-hidden /> Earning
+        </span>
+      </div>
+      <div className="ev-you-main">
+        <span className="ev-you-v num">{usdBase(you.value)}</span>
+        <span className={`num ${earned < ZERO ? "down" : "up"}`}>
+          {signedUsd(toUsd(you.earned))} earned
+        </span>
+      </div>
+      <div className="ev-you-meta">
+        <span>
+          <small>Your tokens</small>
+          <b className="num">
+            {fmtTokens(you.tokenClaim)} {v.ticker}
+          </b>
+        </span>
+        <span>
+          <small>Share of vault</small>
+          <b className="num">{share >= 99.95 ? "100" : share.toFixed(share < 1 ? 2 : 1)}%</b>
+        </span>
+        <span>
+          <small>Rate now</small>
+          <b className="num">{apr(v.fundingNowApr)}</b>
+        </span>
+      </div>
+    </div>
   );
 }
 
