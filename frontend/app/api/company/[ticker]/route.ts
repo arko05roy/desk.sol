@@ -79,8 +79,8 @@ const decode = (s: string) =>
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">");
 
-async function news(name: string) {
-  const q = `"${name}" stock when:14d`;
+async function news(name: string, topic?: string) {
+  const q = topic ? `${topic} when:14d` : `"${name}" stock when:14d`;
   try {
     const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`, {
       headers: { "user-agent": UA },
@@ -110,12 +110,17 @@ export async function GET(req: Request, ctx: RouteContext<"/api/company/[ticker]
   const { ticker } = await ctx.params;
   const t = ticker.toUpperCase();
   if (!TICKER.test(t)) return Response.json({ error: "Unknown ticker." }, { status: 400 });
-  const name = (new URL(req.url).searchParams.get("name") ?? t).slice(0, 80);
-  const key = `${t}|${name}`;
+  const sp = new URL(req.url).searchParams;
+  const name = (sp.get("name") ?? t).slice(0, 80);
+  // `topic`: a free news search for markets Nasdaq doesn't list (gold, EUR/USD, Anthropic).
+  const topic = sp.get("topic")?.slice(0, 80) || undefined;
+  const key = `${t}|${name}|${topic ?? ""}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return Response.json(hit.body);
 
-  const [p, h, n] = await Promise.all([profile(t), history(t), news(name)]);
+  const [p, h, n] = await Promise.all(
+    topic ? [null, [] as Awaited<ReturnType<typeof history>>, news(name, topic)] : [profile(t), history(t), news(name)],
+  );
   const body = { profile: p, history: h, news: n };
   if (h.length || n?.length) cache.set(key, { at: Date.now(), body });
   return Response.json(body, { headers: { "cache-control": "public, max-age=300" } });

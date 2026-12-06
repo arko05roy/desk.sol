@@ -13,25 +13,34 @@ import {
 } from "@desk/shared";
 import { DeskApiError, type CoverQuote, type CoverView } from "@desk/sdk";
 import { PhoenixPanel } from "./PhoenixPanel";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, explorerTx } from "@/lib/api";
 import { failText } from "@/lib/fail";
 import { fmtTokens, pct, price, signedUsd, toUsd, usd, usdBase, usdShort } from "@/lib/format";
 import {
   useEarn,
   useNow,
+  useLive,
   usePerpMarkets,
   usePerpTrades,
   usePositions,
+  useResource,
   useStocks,
 } from "@/lib/hooks";
 import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
 import { brandColor, Ticker } from "./moment-ui";
-import { assetName, clock, localReason } from "./hour-ui";
+import { assetName, clock, localReason, newsTopic } from "./hour-ui";
 import { ATTEST, Glass } from "./TradeSheet";
+import { historyOf, recordTick, StockChart, type Level } from "./StockChart";
+import { CompanyPanel, News, type CompanyData } from "./Company";
+import { brandHi, brandTheme } from "@/lib/brand-theme";
+import { ShaderImage, type ShaderHandle } from "@/components/ShaderImage";
+import { reducedMotion } from "@/components/motion";
+import { candles, coinFor, useDayStats, usdCompact, type DayStats } from "@/lib/hl";
 
 /**
  * Trade tab (PRD V8.4): perps on every listed market, Up or Down, with a "Refund if
@@ -50,6 +59,11 @@ const REFUND = {
   presets: HOUR_DEFAULTS.refundedAmountPresetsUsd,
   initial: 50,
 };
+const CandleChart = dynamic(() => import("./CandleChart").then((x) => x.CandleChart), {
+  ssr: false,
+  loading: () => <span className="sk" style={{ display: "block", height: "clamp(380px, 56vh, 600px)", borderRadius: 10 }} />,
+});
+
 const CLASS_LABEL: Record<PerpMarket["assetClass"], string> = {
   equities: "Stocks",
   commodities: "Commodities",
@@ -63,23 +77,23 @@ const tradable = (q: AnyQuote | null) => !!q && !isRefusal(q) && q.tradable;
 
 export function TradeTab() {
   const params = useSearchParams();
+  const router = useRouter();
   const { data, error, loading, reload } = usePerpMarkets();
   const markets = useMemo(() => data?.markets ?? [], [data]);
-  const [symbol, setSymbol] = useState<string>(() => params.get("s")?.toUpperCase() ?? "NVDA");
-  const m = markets.find((x) => x.symbol === symbol) ?? null;
+  const symbol = params.get("s")?.toUpperCase() ?? null;
+  const m = symbol ? (markets.find((x) => x.symbol === symbol) ?? null) : null;
+  // Every poll feeds the session price history behind the sparklines and the stock chart.
+  useEffect(() => {
+    for (const x of markets) recordTick(x.symbol, x.price);
+  }, [markets]);
+  const open = (s: string | null) => {
+    router.push(s ? `/app/trade?s=${s}` : "/app/trade", { scroll: false });
+    window.scrollTo({ top: 0 });
+  };
 
-  return (
-    <div className="awrap page-top">
-      <div className="ptitle">
-        <div>
-          <h1>Trade</h1>
-          <p className="dim">
-            Go Up or Down on any listed stock, commodity or currency. Turn on the refund and
-            liquidation pays you back.
-          </p>
-        </div>
-      </div>
-      {error && !data && (
+  if (error && !data)
+    return (
+      <div className="awrap page-top">
         <div className="empty" role="alert">
           <h2>Markets didn&apos;t load.</h2>
           <p>{error}</p>
@@ -87,20 +101,240 @@ export function TradeTab() {
             Try again
           </button>
         </div>
-      )}
-      {(loading || data) && (
-        <div className="mgrid tt-grid">
-          <div>
-            <MarketList markets={markets} loading={loading} symbol={symbol} onPick={setSymbol} />
-            <Positions markets={markets} />
+      </div>
+    );
+
+  if (symbol && !m && loading) return <TradeTabSkeleton />;
+  if (symbol)
+    return (
+      <div className="awrap page-top">
+        {m ? (
+          <StockPage key={m.symbol} m={m} markets={markets} onBack={() => open(null)} />
+        ) : (
+          <div className="empty">
+            <h2>No market called {symbol}.</h2>
+            <button type="button" className="abtn" onClick={() => open(null)}>
+              See all markets
+            </button>
           </div>
-          {m ? (
-            <Ticket key={m.symbol} m={m} />
-          ) : (
-            <span className="sk" style={{ height: 520, borderRadius: 16 }} />
-          )}
+        )}
+      </div>
+    );
+
+  return (
+    <div className="awrap page-top">
+      <h1 className="sr-only">Trade</h1>
+      <div className="th">
+        <div className="th-main">
+          <MarketList markets={markets} loading={loading} onPick={open} />
         </div>
-      )}
+        <aside className="th-side" aria-label="Your positions">
+          <Positions markets={markets} />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+// ─── stock page ──────────────────────────────────────────────────────────────────────────
+
+function StockPage({
+  m,
+  markets,
+  onBack,
+}: {
+  m: PerpMarket;
+  markets: PerpMarket[];
+  onBack: () => void;
+}) {
+  const live = useLive(m.symbol, null);
+  const [levels, setLevels] = useState<Level[]>([]);
+  useEffect(() => {
+    for (const k of live.ticks) recordTick(m.symbol, k.price, k.t);
+  }, [live.ticks, m.symbol]);
+  const ticks = historyOf(m.symbol);
+  const day = useDayStats()?.get(coinFor(m.symbol)) ?? null;
+  const now = useNow(60_000);
+  const last = live.ticks.at(-1)?.price ?? m.price;
+  const chg = day && last !== null && day.prevDayPx ? ((last - day.prevDayPx) / day.prevDayPx) * 100 : null;
+  const brand = brandColor(m.symbol);
+  const name = assetName(m.symbol);
+  // The chart matches the ticket's height, so both columns end on the same line.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current;
+    const tk = el?.querySelector<HTMLElement>(".stage");
+    if (!el || !tk) return;
+    const ro = new ResizeObserver(() => el.style.setProperty("--tk-h", `${tk.offsetHeight}px`));
+    ro.observe(tk);
+    return () => ro.disconnect();
+  }, []);
+  const topic = m.assetClass === "equities" ? newsTopic(m.symbol) : (newsTopic(m.symbol) ?? name);
+  const listed = m.assetClass === "equities" && !topic;
+  const co = useResource<CompanyData>(`co:${m.symbol}:${topic ?? ""}`, () =>
+    fetch(
+      `/api/company/${m.symbol}?name=${encodeURIComponent(name)}${topic ? `&topic=${encodeURIComponent(topic)}` : ""}`,
+    ).then((r) => {
+      if (!r.ok) throw new Error("company");
+      return r.json() as Promise<CompanyData>;
+    }),
+  );
+  const down = chg !== null && chg < 0;
+  const headline =
+    chg === null
+      ? `${name} trades around the clock here.`
+      : Math.abs(chg) < 0.05
+        ? `${name} is flat today.`
+        : `${name} is ${down ? "down" : "up"} ${pct(Math.abs(chg), 1).replace(/^[+-]/, "")} today.`;
+  return (
+    <div ref={root} className="sp brand-page" style={brandTheme(brand)}>
+      <div className="sp-glow" aria-hidden="true" />
+      <button type="button" className="back" onClick={onBack}>
+        <span aria-hidden="true">←</span> All markets
+      </button>
+      <header className="mhead">
+        <Ticker symbol={m.symbol} large />
+        <div className="mhead-main">
+          <p className="mhead-kick">
+            <span>{name}</span>
+            <span className="num">{m.symbol}</span>
+            <span>{sectorOf(m)}</span>
+          </p>
+          <h1>{headline}</h1>
+          <p className="mhead-status">
+            {m.fresh ? (
+              <span className="pill pill-live">
+                <i className="live-dot" aria-hidden="true" /> Trading 24/7
+              </span>
+            ) : (
+              <span className="pill pill-wait">Paused</span>
+            )}
+            <span>
+              {m.fresh
+                ? `Up or Down with up to ${m.maxLeverage}×. Turn on the refund and liquidation pays you back.`
+                : "The price feed is stale, so new trades are paused."}
+            </span>
+          </p>
+        </div>
+        <div className="mhead-price">
+          <span className="label">{m.symbol} now</span>
+          <span className="num v">{last !== null ? price(last) : "n/a"}</span>
+          <span className="src">
+            <i className={`live-dot${m.fresh ? "" : " stale"}`} aria-hidden="true" />
+            {m.fresh ? "Phoenix price, live" : "Price paused"}
+          </span>
+        </div>
+      </header>
+
+      <div className="facts sp-facts">
+        <div>
+          <span className="label">24h change</span>
+          <span className={`num v ${chg === null ? "" : down ? "down" : "up"}`}>{chg !== null ? pct(chg, 2) : "n/a"}</span>
+          <span className="s num">
+            {chg !== null && last !== null && day ? `${signedUsd(last - day.prevDayPx)} since yesterday` : "Waiting for prices"}
+          </span>
+        </div>
+        <div>
+          <span className="label">24h volume</span>
+          <span className="num v">{day ? usdCompact(day.volUsd) : "n/a"}</span>
+          <span className="s">Traded in the last day</span>
+        </div>
+        <div>
+          <span className="label">Open interest</span>
+          <span className="num v">{day ? usdCompact(day.oiUsd) : "n/a"}</span>
+          <span className="s">Held in open positions</span>
+        </div>
+        <div>
+          <span className="label">Funding</span>
+          <span className="num v">{day ? `${(day.funding * 100).toFixed(4)}%` : "n/a"}</span>
+          <span className="s">
+            {day ? `Per hour, ${day.funding >= 0 ? "Up pays Down" : "Down pays Up"}` : "Per hour"}
+          </span>
+        </div>
+      </div>
+      <div className="mgrid tt-grid">
+        <div>
+          <section aria-label={`${name} price chart`}>
+            <CandleChart
+              symbol={m.symbol}
+              brand={brandHi(brand)}
+              live={live.ticks.at(-1)?.price ?? null}
+              levels={levels}
+              fallback={<StockChart ticks={ticks} levels={levels} />}
+            />
+          </section>
+          <Positions markets={markets} only={m.symbol} />
+          <div className="sp-info">
+            {listed ? (
+              <CompanyPanel name={name} ticker={m.symbol} data={co.data ?? undefined} loading={co.loading} px={last} />
+            ) : null}
+            <News name={name} data={co.data ?? undefined} loading={co.loading} now={now} />
+          </div>
+        </div>
+        <Ticket
+          m={m}
+          onLevels={setLevels}
+          facts={<MarketFacts m={m} last={last} />}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Under the ticket: today's range plus the market's rules, so the numbers above have context. */
+function MarketFacts({ m, last }: { m: PerpMarket; last: number | null }) {
+  const [rng, setRng] = useState<{ lo: number; hi: number } | null>(null);
+  useEffect(() => {
+    let dead = false;
+    const run = () =>
+      candles(m.symbol, "15m", 86400)
+        .then((c) => {
+          if (dead || !c.length) return;
+          setRng({ lo: Math.min(...c.map((k) => k.l)), hi: Math.max(...c.map((k) => k.h)) });
+        })
+        .catch(() => {});
+    void run();
+    const t = setInterval(run, 60_000);
+    return () => {
+      dead = true;
+      clearInterval(t);
+    };
+  }, [m.symbol]);
+  const at = rng && last !== null ? Math.min(1, Math.max(0, (last - rng.lo) / (rng.hi - rng.lo || 1))) : null;
+  return (
+    <div className="mf">
+      <div className="mf-range">
+        <div className="mf-top">
+          <span>24h range</span>
+          {at !== null && <span className="num">{Math.round(at * 100)}% of the way up</span>}
+        </div>
+        <div className="mf-track" aria-hidden="true">
+          {at !== null && <span className="mf-fill" style={{ width: `${at * 100}%` }} />}
+          {at !== null && <span className="mf-pin" style={{ left: `${at * 100}%` }} />}
+        </div>
+        <div className="mf-ends num">
+          <span>{rng ? price(rng.lo) : "—"}</span>
+          <span>{rng ? price(rng.hi) : "—"}</span>
+        </div>
+      </div>
+      <dl className="mf-grid">
+        <div>
+          <dt>Max leverage</dt>
+          <dd>{m.maxLeverage}×</dd>
+        </div>
+        <div>
+          <dt>Fee to open</dt>
+          <dd>{(m.takerFeeBps / 100).toFixed(2)}%</dd>
+        </div>
+        <div>
+          <dt>Maintenance</dt>
+          <dd>{(m.mmBps / 100).toFixed(1)}%</dd>
+        </div>
+        <div>
+          <dt>Trading</dt>
+          <dd>{m.fresh ? "24/7" : "Paused"}</dd>
+        </div>
+      </dl>
     </div>
   );
 }
@@ -110,18 +344,16 @@ export function TradeTab() {
 function MarketList({
   markets,
   loading,
-  symbol,
   onPick,
 }: {
   markets: PerpMarket[];
   loading: boolean;
-  symbol: string;
   onPick: (s: string) => void;
 }) {
   const w = useWallet();
   const stocks = useStocks(w.address);
   const earn = useEarn(w.address);
-  // PRD-stocks §6: every row shows what you hold of its test token, and a Buy link.
+  const day = useDayStats();
   const held = useMemo(
     () => new Map((stocks.data?.stocks ?? []).map((x) => [x.symbol, BigInt(x.held ?? "0")])),
     [stocks.data],
@@ -132,92 +364,307 @@ function MarketList({
   );
   const [q, setQ] = useState("");
   const [cls, setCls] = useState<PerpMarket["assetClass"] | "all">("all");
-  const shown = markets.filter(
-    (m) =>
-      (cls === "all" || m.assetClass === cls) &&
-      (!q ||
-        m.symbol.includes(q.toUpperCase()) ||
-        assetName(m.symbol).toLowerCase().includes(q.toLowerCase())),
-  );
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || (e.target as HTMLElement).closest("input, textarea")) return;
+      e.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const stat = (m: PerpMarket) => day?.get(coinFor(m.symbol)) ?? null;
+  const match = (m: PerpMarket) =>
+    !q || m.symbol.includes(q.toUpperCase()) || assetName(m.symbol).toLowerCase().includes(q.toLowerCase());
+  const byVolume = (a: PerpMarket, b: PerpMarket) => (stat(b)?.volUsd ?? -1) - (stat(a)?.volUsd ?? -1);
+  const groups = (["equities", "commodities", "fx"] as const)
+    .filter((c) => cls === "all" || cls === c)
+    .map((c) => ({ c, ms: markets.filter((m) => m.assetClass === c && match(m)).sort(byVolume) }))
+    .filter((g) => g.ms.length > 0);
+  const lead = day
+    ? ([...markets].filter((m) => stat(m) && m.fresh).sort((a, b) => Math.abs(stat(b)!.change) - Math.abs(stat(a)!.change))[0] ?? null)
+    : null;
+  const count = (c: PerpMarket["assetClass"] | "all") =>
+    c === "all" ? markets.length : markets.filter((m) => m.assetClass === c).length;
+
   return (
-    <section className="tt-markets" aria-label="Markets">
-      <div className="tt-filter">
-        <input
-          className="tt-search"
-          type="search"
-          placeholder="Search 59 markets"
-          aria-label="Search markets"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <div className="htabs" role="tablist" aria-label="Asset class">
+    <>
+      {lead ? <LeadMarket m={lead} d={stat(lead)!} onPick={onPick} /> : <section className="next next-sk sk" aria-hidden="true" />}
+
+      <div className="mk-bar tm-bar">
+        <div className="seg" role="tablist" aria-label="Asset class">
           {(["all", "equities", "commodities", "fx"] as const).map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="tab"
-              aria-selected={cls === c}
-              onClick={() => setCls(c)}
-            >
+            <button key={c} type="button" role="tab" aria-selected={cls === c} onClick={() => setCls(c)}>
               {c === "all" ? "All" : CLASS_LABEL[c]}
+              <span className="num">{count(c)}</span>
             </button>
           ))}
         </div>
+        <label className="mk-search">
+          <input
+            ref={search}
+            type="search"
+            placeholder="Search markets"
+            aria-label="Search markets"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <kbd aria-hidden="true">/</kbd>
+        </label>
       </div>
-      <ul className="tt-list" role="listbox" aria-label="Pick a market">
-        {loading &&
-          [0, 1, 2, 3, 4, 5].map((i) => (
-            <li key={i} className="tt-row" aria-hidden="true">
-              <span className="sk" style={{ width: "100%", height: 36 }} />
-            </li>
-          ))}
-        {shown.map((m) => (
-          <li key={m.symbol}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={m.symbol === symbol}
-              className="tt-row"
-              onClick={() => onPick(m.symbol)}
-              style={{ "--brand": brandColor(m.symbol) } as CSSProperties}
-            >
-              <Ticker symbol={m.symbol} />
-              <span className="mrow-name">
-                <b>{assetName(m.symbol)}</b>
-                <span className="num">{m.symbol}</span>
-              </span>
-              <span className="num tt-px">{m.price !== null ? price(m.price) : "n/a"}</span>
-              <span className="num tt-lev">up to {m.maxLeverage}×</span>
-              {!m.fresh && <span className="pill pill-wait">Paused</span>}
-              {((held.get(m.symbol) ?? BigInt(0)) > BigInt(0) || earning.has(m.symbol)) && (
-                <span className="tt-hold num">
-                  {(held.get(m.symbol) ?? BigInt(0)) > BigInt(0)
-                    ? `You hold ${fmtTokens(held.get(m.symbol))} ${m.symbol}x`
-                    : ""}
-                  {earning.has(m.symbol)
-                    ? `${(held.get(m.symbol) ?? BigInt(0)) > BigInt(0) ? " · " : ""}Earning`
-                    : ""}
-                </span>
-              )}
+
+      <div className="cal tm">
+        {loading && (
+          <section aria-hidden="true">
+            <div className="wk-head">
+              <span className="sk" style={{ width: 120, height: 28 }} />
+            </div>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="tm-row">
+                <span className="sk" style={{ height: 40, gridColumn: "1 / -1" }} />
+              </div>
+            ))}
+          </section>
+        )}
+        {groups.map(({ c, ms }) => {
+          const sectors = new Map<string, PerpMarket[]>();
+          for (const m of ms) sectors.set(sectorOf(m), [...(sectors.get(sectorOf(m)) ?? []), m]);
+          const ordered = [...sectors.entries()].sort(
+            (x, y) =>
+              y[1].reduce((t, m) => t + (stat(m)?.volUsd ?? 0), 0) -
+              x[1].reduce((t, m) => t + (stat(m)?.volUsd ?? 0), 0),
+          );
+          return (
+            <section key={c} aria-label={CLASS_LABEL[c]}>
+              <div className="wk-head">
+                <h2>{CLASS_LABEL[c]}</h2>
+                <span className="num dim">{ms.length} markets</span>
+              </div>
+              {ordered.map(([sector, list]) => (
+                <div className="day" key={sector}>
+                  <div className="day-date">
+                    <span className="dow">{list.length} {list.length === 1 ? "market" : "markets"}</span>
+                    <span className="dn">{sector}</span>
+                  </div>
+                  <div className="day-rows">
+                    {list.map((m) => {
+                      const d = stat(m);
+                      const mine = (held.get(m.symbol) ?? BigInt(0)) > BigInt(0);
+                      return (
+                        <div className="mrow-wrap" key={m.symbol}>
+                          <div className="mrow tm-mrow">
+                            <button
+                              type="button"
+                              className="mrow-link tm-link"
+                              onClick={() => onPick(m.symbol)}
+                              aria-label={`${assetName(m.symbol)}, ${m.price !== null ? price(m.price) : "no price"}${d ? `, ${pct(d.change, 2)} in 24 hours` : ""}`}
+                            >
+                              <span className="mrow-main">
+                                <Ticker symbol={m.symbol} />
+                                <span className="mrow-name">
+                                  <b>{assetName(m.symbol)}</b>
+                                  <span>
+                                    {m.symbol} · up to {m.maxLeverage}×
+                                    {mine && ` · you hold ${fmtTokens(held.get(m.symbol))}`}
+                                    {earning.has(m.symbol) && " · earning"}
+                                  </span>
+                                </span>
+                              </span>
+                              <span className="mrow-cell">
+                                <span className="label">Price</span>
+                                <span className="num v">{m.price !== null ? price(m.price) : "n/a"}</span>
+                              </span>
+                              <span className="mrow-cell">
+                                <span className="label">24h</span>
+                                <span className={`num v ${d ? (d.change < 0 ? "down" : "up") : ""}`}>
+                                  {d ? pct(d.change, 2) : "n/a"}
+                                </span>
+                              </span>
+                              <span className="mrow-cell">
+                                <span className="label">Volume</span>
+                                <span className="num v">{d ? usdCompact(d.volUsd) : "n/a"}</span>
+                              </span>
+                              <span className="mrow-status">
+                                {m.fresh ? (
+                                  <DaySpark symbol={m.symbol} up={(d?.change ?? 0) >= 0} />
+                                ) : (
+                                  <>
+                                    <span className="pill pill-wait">Paused</span>
+                                    <span className="why">Price is stale</span>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                            <span className="mrow-end">
+                              <button type="button" className="abtn abtn-quiet rule-btn" onClick={() => onPick(m.symbol)} tabIndex={-1}>
+                                Trade
+                              </button>
+                              <span className="mrow-go" aria-hidden="true">›</span>
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </section>
+          );
+        })}
+        {!loading && groups.length === 0 && (
+          <div className="wk-empty">
+            <span>No market matches “{q}”.</span>
+            <button type="button" className="textlink" onClick={() => setQ("")}>
+              Clear search
             </button>
-            <Link
-              className="tt-buy"
-              href={`/app/stocks?s=${m.symbol}`}
-              aria-label={`Buy ${m.symbol}x`}
-            >
-              Buy
-            </Link>
-          </li>
-        ))}
-        {!loading && shown.length === 0 && <li className="tt-none">No market matches “{q}”.</li>}
-      </ul>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Sector for the calendar-style left column. */
+const SECTORS: Record<string, string> = {
+  QQQ: "Indexes", SPY: "Indexes", TLT: "Indexes", SOXL: "Indexes",
+  NVDA: "Chips", AMD: "Chips", AVGO: "Chips", TSM: "Chips", ASML: "Chips", AMAT: "Chips", KLAC: "Chips",
+  MU: "Chips", INTC: "Chips", QCOM: "Chips", ARM: "Chips", MRVL: "Chips", TXN: "Chips", SNDK: "Chips",
+  SKHY: "Chips", CRDO: "Chips", CBRS: "Chips",
+  ANT: "AI & cloud", MSFT: "AI & cloud", GOOGL: "AI & cloud", META: "AI & cloud", AMZN: "AI & cloud",
+  ORCL: "AI & cloud", CRM: "AI & cloud", SNOW: "AI & cloud", NET: "AI & cloud", PLTR: "AI & cloud",
+  CRWV: "AI & cloud", NBIS: "AI & cloud", IBM: "AI & cloud", DELL: "AI & cloud", CSCO: "AI & cloud",
+  PANW: "AI & cloud", CRWD: "AI & cloud",
+  COIN: "Crypto", HOOD: "Crypto", MSTR: "Crypto", CRCL: "Crypto", IREN: "Crypto",
+  AAPL: "Consumer", TSLA: "Consumer", NFLX: "Consumer", BABA: "Consumer", SHAZ: "Consumer", OPEN: "Consumer",
+  LLY: "Health", MRNA: "Health", SPCX: "Space",
+  GOLD: "Metals", SILVER: "Metals", COPPER: "Metals", WTIOIL: "Energy",
+};
+const sectorOf = (m: PerpMarket) =>
+  SECTORS[m.symbol] ?? (m.assetClass === "fx" ? "Currencies" : m.assetClass === "commodities" ? "Other" : "More stocks");
+
+/** A real 24h line (hourly closes), fetched once the row scrolls into view and cached. */
+const sparkCache = new Map<string, { at: number; pts: number[] }>();
+function DaySpark({ symbol, up }: { symbol: string; up: boolean }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const [pts, setPts] = useState<number[] | null>(() => sparkCache.get(symbol)?.pts ?? null);
+  useEffect(() => {
+    const hit = sparkCache.get(symbol);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return;
+    const node = el.current;
+    if (!node) return;
+    let dead = false;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e?.isIntersecting) return;
+        io.disconnect();
+        candles(symbol, "1h", 86400)
+          .then((c) => {
+            const p = c.map((k) => k.c);
+            sparkCache.set(symbol, { at: Date.now(), pts: p });
+            if (!dead) setPts(p);
+          })
+          .catch(() => {});
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(node);
+    return () => {
+      dead = true;
+      io.disconnect();
+    };
+  }, [symbol]);
+  const W = 120, H = 28;
+  let d = "";
+  if (pts && pts.length > 1) {
+    const lo = Math.min(...pts), hi = Math.max(...pts);
+    d = pts
+      .map((v, i) => `${i ? "L" : "M"}${((i / (pts.length - 1)) * W).toFixed(1)},${(hi === lo ? H / 2 : H - 2 - ((v - lo) / (hi - lo)) * (H - 4)).toFixed(1)}`)
+      .join("");
+  }
+  return (
+    <span ref={el} className="tm-spark" aria-hidden="true">
+      {d && (
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className={up ? "up" : "down"}>
+          <path d={d} />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+/** The calendar's lead card, for markets: the biggest mover, brand photo out of a dot matrix. */
+function LeadMarket({ m, d, onPick }: { m: PerpMarket; d: DayStats; onPick: (s: string) => void }) {
+  const shader = useRef<ShaderHandle>(null);
+  useEffect(() => {
+    if (reducedMotion()) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / 2200);
+      shader.current?.setProgress(1 - (1 - p) ** 3);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const name = assetName(m.symbol);
+  const up = d.change >= 0;
+  return (
+    <section className="next" aria-label="Biggest move today" style={brandTheme(brandColor(m.symbol))}>
+      <ShaderImage ref={shader} src="/brand/hero.png" mode={1} focus={[0.5, 0.8]} minTop={0.54} initial={reducedMotion() ? 1 : 0} />
+      <div className="next-in">
+        <div className="next-top">
+          <span className="label" style={{ color: "rgb(245 246 238 / 0.8)" }}>
+            Biggest move · 24h
+          </span>
+          <span className="pill pill-live">
+            <i className="live-dot" aria-hidden="true" /> Trading 24/7
+          </span>
+        </div>
+        <h2 className="next-h">
+          <span className="next-tk">
+            <Ticker symbol={m.symbol} />
+          </span>
+          {name} is {up ? "up" : "down"} {pct(Math.abs(d.change), 1).replace(/^[+-]/, "")} today.
+        </h2>
+        <div className="next-foot">
+          <div className="next-stats">
+            <div>
+              <span className="label">{m.symbol} now</span>
+              <span className="num v">{m.price !== null ? price(m.price) : price(d.markPx)}</span>
+            </div>
+            <div>
+              <span className="label">24h volume</span>
+              <span className="num v">{usdCompact(d.volUsd)}</span>
+            </div>
+            <div>
+              <span className="label">Leverage</span>
+              <span className="num v">up to {m.maxLeverage}×</span>
+            </div>
+          </div>
+          <button type="button" className="abtn abtn-lg" onClick={() => onPick(m.symbol)}>
+            Trade {m.symbol} <span className="arr" aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
     </section>
   );
 }
 
 // ─── ticket ──────────────────────────────────────────────────────────────────────────────
 
-function Ticket({ m }: { m: PerpMarket }) {
+function Ticket({
+  m,
+  onLevels,
+  facts,
+}: {
+  m: PerpMarket;
+  onLevels?: (l: Level[]) => void;
+  /** Market facts shown under the button (stock page only). */
+  facts?: React.ReactNode;
+}) {
   const w = useWallet();
   const router = useRouter();
   const now = useNow(1000);
@@ -253,6 +700,14 @@ function Ticket({ m }: { m: PerpMarket }) {
   const valid = side !== null && Number.isFinite(amount) && amount >= lim.min && amount <= lim.max;
   const key = `${refundOn ? "R" : "P"}:${side}:${amount}:${refundOn ? "" : lev}`;
   const q = valid && held?.key === key ? held.q : null;
+  const liq = q && !isRefusal(q) ? q.liqPrice : null;
+  const lvl = q && isRefunded(q) ? q.level : null;
+  useEffect(() => {
+    onLevels?.([
+      ...(liq ? [{ v: liq, label: "Liquidation", tone: "liq" as const }] : []),
+      ...(lvl && lvl !== liq ? [{ v: lvl, label: "Refund level", tone: "refund" as const }] : []),
+    ]);
+  }, [liq, lvl, onLevels]);
 
   async function windowFor(): Promise<RefundWindow> {
     if (win && new Date(win.refundCutoffTs).getTime() > Date.now() + 5_000) return win;
@@ -683,7 +1138,13 @@ function Ticket({ m }: { m: PerpMarket }) {
               </span>
             </span>
             <span className="num v">
-              {q && isPlain(q) ? usdBase(q.notional) : side ? sk(90) : "n/a"}
+              {q && isPlain(q)
+                ? usdBase(q.notional)
+                : side
+                  ? sk(90)
+                  : Number.isFinite(amount) && amount > 0
+                    ? usd(amount * lev)
+                    : "n/a"}
             </span>
           </div>
         )}
@@ -697,7 +1158,19 @@ function Ticket({ m }: { m: PerpMarket }) {
             )}
           </span>
           <span className="num v">
-            {q && !isRefusal(q) ? price(q.liqPrice) : side ? sk(80) : "n/a"}
+            {q && !isRefusal(q) ? (
+              price(q.liqPrice)
+            ) : side ? (
+              sk(80)
+            ) : !refundOn && m.price ? (
+              // Before a side is picked: where each side would be liquidated, from the margin rules.
+              <span className="tt-liq2">
+                <span className="up">↑ {price(m.price * (1 - 1 / lev + m.mmBps / 1e4))}</span>
+                <span className="down">↓ {price(m.price * (1 + 1 / lev - m.mmBps / 1e4))}</span>
+              </span>
+            ) : (
+              "n/a"
+            )}
           </span>
         </div>
         <div className="qrow">
@@ -724,6 +1197,7 @@ function Ticket({ m }: { m: PerpMarket }) {
       <button
         type="button"
         className="abtn abtn-signal abtn-lg abtn-block take"
+        data-side={side ?? undefined}
         disabled={cta.disabled}
         onClick={cta.onClick}
       >
@@ -744,13 +1218,14 @@ function Ticket({ m }: { m: PerpMarket }) {
           <span className="num">{Math.ceil((new Date(q.expiresAt).getTime() - now) / 1000)}s</span>
         )}
       </div>
+      {facts}
     </Glass>
   );
 }
 
 // ─── open positions ──────────────────────────────────────────────────────────────────────
 
-function Positions({ markets }: { markets: PerpMarket[] }) {
+function Positions({ markets, only }: { markets: PerpMarket[]; only?: string }) {
   const w = useWallet();
   const perps = usePerpTrades(w.address);
   const refunded = usePositions(w.address);
@@ -762,7 +1237,16 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
     if (!w.address) return;
     api.covers(w.address).then((r) => setCovers(r.covers)).catch(() => {});
   }, [w.address, busy]);
-  if (!w.address) return null;
+  if (!w.address)
+    return only ? null : (
+      <section className="tt-pos">
+        <h2 className="tbl-h">Your positions</h2>
+        <p className="dim">Connect a wallet to see and close your positions here.</p>
+        <button type="button" className="abtn abtn-line" onClick={() => w.setPickerOpen(true)}>
+          Connect wallet
+        </button>
+      </section>
+    );
   const coverOf = new Map(covers.filter((c) => c.state === "OPEN").map((c) => [c.position, c]));
 
   async function quoteCover(id: string) {
@@ -794,12 +1278,16 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
     }
   }
   const px = new Map(markets.map((m) => [m.symbol, m.price]));
-  const livePerps = (perps.data ?? []).filter((t) => t.state === "LIVE" || t.state === "SIGNED");
+  const mine = (s: string) => !only || s === only;
+  const livePerps = (perps.data ?? []).filter(
+    (t) => (t.state === "LIVE" || t.state === "SIGNED") && mine(t.symbol),
+  );
   const liveRefunded = (refunded.data ?? []).filter(
-    (p) => p.kind === "REFUNDED" && (p.state === "LIVE" || p.state === "SIGNED"),
+    (p) =>
+      p.kind === "REFUNDED" && (p.state === "LIVE" || p.state === "SIGNED") && mine(p.symbol),
   );
   const recent = (perps.data ?? [])
-    .filter((t) => t.state === "CLOSED" || t.state === "LIQUIDATED")
+    .filter((t) => (t.state === "CLOSED" || t.state === "LIQUIDATED") && mine(t.symbol))
     .slice(0, 5);
 
   async function close(kind: "perp" | "refunded", id: string) {
@@ -825,9 +1313,21 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
 
   return (
     <section className="tt-pos" aria-label="Open positions">
-      <h2 className="tbl-h">Open positions</h2>
+      <div className="pos-head">
+        <h2 className="tbl-h">{only ? `Your ${only} positions` : "Your positions"}</h2>
+        {livePerps.length + liveRefunded.length > 0 && (
+          <span className="num pos-count">{livePerps.length + liveRefunded.length} open</span>
+        )}
+      </div>
       {livePerps.length === 0 && liveRefunded.length === 0 && (
-        <p className="dim">Nothing open. Pick a market and a side to start.</p>
+        <div className="pos-empty">
+          <b>{only ? "Nothing open here yet." : "No open positions."}</b>
+          <span>
+            {only
+              ? "Pick Up or Down on the right to open one."
+              : "Open any market, pick Up or Down, and it shows here with a Close button."}
+          </span>
+        </div>
       )}
       <ul className="tt-pos-list">
         {livePerps.map((t) => (
@@ -877,7 +1377,7 @@ function Positions({ markets }: { markets: PerpMarket[] }) {
       <p className="fine2">
         Refunded trades also show in <Link href="/app/trades">Your trades</Link>.
       </p>
-      <PhoenixPanel wallet={w.address} />
+      {!only && <PhoenixPanel />}
     </section>
   );
 }

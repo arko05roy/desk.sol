@@ -1,7 +1,26 @@
 import type { HourView, PositionView } from "@desk/shared";
 import { span } from "@/lib/format";
 
-const NAMES: Record<string, string> = { NVDA: "NVIDIA", GOLD: "Gold", SKHY: "SK hynix", TSLA: "Tesla", AAPL: "Apple", WTIOIL: "Oil" };
+const NAMES: Record<string, string> = {
+  NVDA: "NVIDIA", GOLD: "Gold", SKHY: "SK hynix", TSLA: "Tesla", AAPL: "Apple", WTIOIL: "Oil",
+  MU: "Micron", QQQ: "Nasdaq 100", GOOGL: "Alphabet", COPPER: "Copper", AMZN: "Amazon", SPY: "S&P 500",
+  SILVER: "Silver", META: "Meta", MSFT: "Microsoft", EURUSD: "Euro", GBPUSD: "British pound",
+  TLT: "US Treasuries 20Y+", ASML: "ASML", AVGO: "Broadcom", SPCX: "SpaceX", BABA: "Alibaba",
+  NFLX: "Netflix", ORCL: "Oracle", LLY: "Eli Lilly", TSM: "TSMC", HOOD: "Robinhood", QCOM: "Qualcomm",
+  COIN: "Coinbase", AMAT: "Applied Materials", INTC: "Intel", KLAC: "KLA", PLTR: "Palantir",
+  CRCL: "Circle", IBM: "IBM", NET: "Cloudflare", MSTR: "Strategy", TXN: "Texas Instruments", ARM: "Arm",
+  CSCO: "Cisco", AMD: "AMD", CRWD: "CrowdStrike", DELL: "Dell", USDJPY: "Japanese yen",
+  CRM: "Salesforce", MRVL: "Marvell", PANW: "Palo Alto Networks", SNOW: "Snowflake", IREN: "IREN",
+  MRNA: "Moderna", CBRS: "Cerebras", NBIS: "Nebius", CRWV: "CoreWeave", OPEN: "Opendoor",
+  CRDO: "Credo", SNDK: "SanDisk", SHAZ: "SHAZ", SOXL: "Semiconductor Bull 3x", ANT: "Anthropic",
+};
+/** What to search the news for, where "<name> stock" would miss (private cos, commodities, FX). */
+const TOPICS: Record<string, string> = {
+  ANT: "Anthropic", SPCX: "SpaceX", GOLD: "gold price", SILVER: "silver price", COPPER: "copper price",
+  WTIOIL: "oil prices", EURUSD: "euro dollar", GBPUSD: "pound sterling", USDJPY: "yen dollar",
+  QQQ: "Nasdaq 100", SPY: "S&P 500", TLT: "Treasury yields", CBRS: "Cerebras",
+};
+export const newsTopic = (symbol: string) => TOPICS[symbol];
 /** "NVIDIA", "Gold": what a sentence calls the asset. */
 export const assetName = (symbol: string) => NAMES[symbol] ?? symbol;
 

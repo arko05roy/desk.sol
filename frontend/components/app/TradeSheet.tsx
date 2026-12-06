@@ -1,5 +1,7 @@
 "use client";
 
+import { LiquidGlass } from "./LiquidGlass";
+
 import { CAPS, type MomentView, type Quote, type Side } from "@desk/shared";
 import { DeskApiError } from "@desk/sdk";
 import { useRouter } from "next/navigation";
@@ -394,6 +396,7 @@ export function Glass({ title, sub, symbol, px, children }: { title: string; sub
         <p>{sub}</p>
       </header>
       <section ref={ref} className="glass" onPointerMove={move} onPointerLeave={leave}>
+        <LiquidGlass radius={18} />
         <div className="glass-in">{children}</div>
       </section>
     </aside>

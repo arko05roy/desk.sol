@@ -38,6 +38,24 @@ interface StoredCover {
   refund: string;
 }
 
+/** Phoenix trader state per wallet, kept 15 s so repeat clicks don't trip Phoenix's rate limit. */
+const phxCache = new Map<string, { at: number; body: unknown }>();
+let markCache: { at: number; m: Map<string, number> } | null = null;
+/** Phoenix mark prices by symbol, refreshed at most every 10 s. Empty on failure. */
+async function phxMarks(): Promise<Map<string, number>> {
+  if (markCache && Date.now() - markCache.at < 30_000) return markCache.m;
+  try {
+    const r = await fetch(`${PHOENIX_API_URL}/v1/markets/stats/latest`, { signal: AbortSignal.timeout(6_000) });
+    if (!r.ok) return markCache?.m ?? new Map();
+    const j = (await r.json()) as { markets?: { symbol: string; mark_price: number }[] };
+    const m = new Map((j.markets ?? []).map((x) => [x.symbol, x.mark_price] as const));
+    markCache = { at: Date.now(), m };
+    return m;
+  } catch {
+    return markCache?.m ?? new Map();
+  }
+}
+
 export async function coverRoutes(app: FastifyInstance, deps: Deps) {
   app.post("/cover/quote", async (req, reply) => {
     const tradeId = (req.body as { tradeId?: string } | undefined)?.tradeId;
@@ -163,27 +181,59 @@ export async function coverRoutes(app: FastifyInstance, deps: Deps) {
   app.get("/cover/phoenix", async (req, reply) => {
     const wallet = (req.query as { wallet?: string }).wallet;
     if (!wallet || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) return reply.code(400).send({ error: "wallet is required" });
-    const res = await fetch(`${PHOENIX_API_URL}/v1/trader/state/${wallet}`).catch(() => null);
-    if (!res?.ok) return reply.code(res?.status === 404 ? 404 : 502).send({ error: res?.status === 404 ? "No Phoenix account for this wallet." : "Phoenix is not responding." });
-    type Sub = { positions?: { symbol: string; basePositionLots: string; entryPriceUsd: string }[]; margin?: { positions?: Record<string, { liquidationPrice?: string; positionValue?: string }> } };
+    const hit = phxCache.get(wallet);
+    if (hit && Date.now() - hit.at < 60_000) return hit.body;
+    const get = () => fetch(`${PHOENIX_API_URL}/v1/trader/state/${wallet}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    // Phoenix rate-limits bursts (429). Wait as long as it asks (retry-after), up to 3 tries.
+    let res = await get();
+    for (let i = 0; i < 3 && res?.status === 429; i++) {
+      const after = Number(res.headers.get("retry-after"));
+      const wait = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 4000) : 1000 * (i + 1);
+      await new Promise((r) => setTimeout(r, wait));
+      res = await get();
+    }
+    if (!res?.ok) {
+      const status = res?.status;
+      if (status === 404) return reply.code(404).send({ error: "No Phoenix account for this wallet." });
+      // Busy or down: the last good answer beats an error.
+      if (hit) return hit.body;
+      if (status === 429) return reply.code(429).send({ error: "Phoenix is busy. Trying again usually works in a few seconds." });
+      return reply.code(502).send({ error: "Phoenix is not responding." });
+    }
+    // Phoenix sends some amounts as {value, decimals, ui} and others as plain strings.
+    type Amt = string | number | { value: number; decimals: number; ui: string };
+    const num = (a: Amt | undefined): number | null => {
+      if (a === undefined || a === null) return null;
+      const n = typeof a === "object" ? Number(a.ui) : Number(a);
+      return Number.isFinite(n) ? n : null;
+    };
+    type Sub = { positions?: { symbol: string; basePositionLots: string; entryPriceUsd: Amt }[]; margin?: { positions?: Record<string, { liquidationPrice?: Amt; positionValue?: Amt; positionInitialMargin?: Amt }> } };
     const j = (await res.json()) as { snapshot?: { subaccounts?: Sub[] } };
+    const [marks, rows] = await Promise.all([phxMarks(), deps.db.select().from(symbols)]);
+    // Only tokenized stocks: the equities we list. Crypto, commodities and FX are left out.
+    const stocks = new Set(rows.filter((r) => r.assetClass === "equities").map((r) => r.symbol));
     const positions = (j.snapshot?.subaccounts ?? []).flatMap((s) =>
       (s.positions ?? [])
-        .filter((p) => Number(p.basePositionLots) !== 0)
+        .filter((p) => Number(p.basePositionLots) !== 0 && stocks.has(p.symbol))
         .map((p) => {
           const m = s.margin?.positions?.[p.symbol];
-          const liq = Number(m?.liquidationPrice ?? -1);
+          const liq = num(m?.liquidationPrice) ?? -1;
+          const value = num(m?.positionValue);
           return {
             symbol: p.symbol,
             side: Number(p.basePositionLots) > 0 ? "UP" : "DOWN",
-            entryPrice: Number(p.entryPriceUsd),
+            entryPrice: num(p.entryPriceUsd) ?? 0,
             liqPrice: liq > 0 ? liq : null,
-            value: m?.positionValue ? Number(m.positionValue) : null,
+            value: value === null ? null : Math.abs(value),
+            markPrice: marks.get(p.symbol) ?? null,
+            margin: num(m?.positionInitialMargin),
             protectable: false,
             reason: "Protecting Phoenix mainnet positions goes live with mainnet routing.",
           };
         }),
     );
-    return { wallet, positions };
+    const body = { wallet, positions };
+    phxCache.set(wallet, { at: Date.now(), body });
+    return body;
   });
 }

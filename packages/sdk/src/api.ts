@@ -186,6 +186,10 @@ export interface PhoenixPositionView {
   entryPrice: number;
   liqPrice: number | null;
   value: number | null;
+  /** Phoenix mark price now, for distance to liquidation and move since entry. */
+  markPrice: number | null;
+  /** Margin this position uses on Phoenix (its share of the account's initial margin). */
+  margin: number | null;
   protectable: false;
   reason: string;
 }

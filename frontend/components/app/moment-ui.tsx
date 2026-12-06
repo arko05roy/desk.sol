@@ -15,6 +15,13 @@ const BRAND: Record<string, string> = {
   META: "#0082fb", MSFT: "#00a4ef", MSTR: "#d9232e", MU: "#0067b1", NBIS: "#daff33", NET: "#f6821f",
   NFLX: "#e50914", NVDA: "#76b900", ORCL: "#f80000", PANW: "#f04e23", QCOM: "#3253dc", SKHY: "#f58025",
   SNDK: "#ed1c24", SNOW: "#29b5e8", TSLA: "#cc0000", TSM: "#e60012",
+  // Black/monochrome marks get their product metal; the rest their house colour.
+  AAPL: "#a2aaad", PLTR: "#9aa5b1", SPCX: "#8fa3b8", ASML: "#3b5bdb", AMAT: "#4a90e2",
+  KLAC: "#f7941d", TXN: "#cc0000", MRVL: "#d12b34", CRCL: "#3d5afe", IREN: "#00c389",
+  MRNA: "#d6001c", OPEN: "#1c85e8", CRDO: "#00a0df", SHAZ: "#0088ff", SOXL: "#ec008c",
+  QQQ: "#00a3e0", SPY: "#c8102e", TLT: "#5b7fa6",
+  GOLD: "#d4af37", SILVER: "#c0c6cc", COPPER: "#c27a4a", WTIOIL: "#c98a2b",
+  EURUSD: "#3d6be0", GBPUSD: "#c8102e", USDJPY: "#bc002d",
 };
 export const brandColor = (symbol: string) => BRAND[symbol] ?? "#4f9ca6";
 
