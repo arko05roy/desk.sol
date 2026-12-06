@@ -1,52 +1,52 @@
-# desk.sol pitch (locked 2026-12-06): leverage, with a worst case
+# desk.sol pitch (re-locked 2026-12-07): your stocks earn, and they're your margin
 
 ## Core idea
-Every desk.sol trade = a Phoenix perp (the leverage) + a prediction market (the cap on your loss), bought in one transaction.
-Perps: leverage, but one wick wipes you out. Prediction markets: capped loss, but no leverage. desk.sol fuses them.
+Earn = a stock + a short perp on it (hedged, earns funding). Trade from Earn = a second perp on top: lock Earn shares, the vault lends the margin, go long or short. No USDC.
+Every trade can also carry a refund if liquidated: a prediction market on your own liquidation, bought in the same transaction.
 
 ## 10-second pitch
-"Perps give you leverage but can wipe you out. Prediction markets cap your loss but give you no leverage. desk.sol fuses them into one trade: leverage on stocks, with your worst case shown before you click."
+"Put a stock to Earn and it's hedged and earning. Want to trade? Go long or short straight from that balance. The vault lends you the margin against your shares, no USDC needed, and they keep earning while you trade."
 
 ## 3-second line
-"Leverage, with a worst case."
+"Your stocks earn. And they're your margin."
 
 ## How-it-works line (judges)
-"Each trade opens a Phoenix perp and buys a prediction market on one question, 'will this trade get liquidated?', in the same transaction. If it does, the market pays you. So your worst case is known up front."
+"Your Earn balance is a stock plus a short perp, so it holds its value. Lock some of it, the vault lends up to 85% as margin, and opens your long or short as a separate, isolated perp. Profit goes to your wallet; a loss is paid in your locked shares, never more than the loan, never anyone else's."
 
 ## Landing page
 1. Hero
-   - H1: Leverage, with a worst case.
-   - Sub: Trade Nvidia, gold and oil with leverage on Solana. Every trade comes with its own prediction market that pays you if you're liquidated, so you see the most you can lose before you click.
-   - CTA: [ Open a trade ]
-2. Side-by-side ticket (the money shot)
-   - Perp alone:            NVDA up 10x · $100 · worst case −$100
-   - desk.sol (perp + PM):  NVDA up 10x · $100 · worst case −$40
+   - H1: Your stocks earn. And they're your margin.
+   - Sub: Put Nvidia to Earn: hedged, earning funding. When you want to trade it, go long or short from that balance. No USDC, no selling.
+   - CTA: [ Start earning ]  [ Trade from Earn ]
+2. The ticket (the money shot)
+   - $1,000 NVDAx earning → Long NVDA 5x, $200 margin
+   - Locked from Earn ~$240 · Vault lends $200.50 · USDC from you $0
+   - Most you can lose: the loan, paid in your own shares
 3. Why now (3 numbers)
-   - $344M lost by retail to forced liquidations on Hyperliquid's top markets (AFT 2026)
-   - Polymarket and Kalshi now sell perps, as a separate tab (Sep 2026)
-   - ~543,000 German retail traders use leverage-with-a-worst-case products (turbos; BaFin)
-4. Two ways to trade (same engine)
-   - Trade: any stock, commodity or currency, leverage, worst case on the button
-   - This week: earnings moments, a side and a fixed max loss, settles itself
-5. Who's on the other side (one line + link)
-   - Stock holders sell the protection from a hedged vault and earn the fees. (Backtest APY, labelled.)
-   - And their Earn balance is their margin: lock shares, the vault lends, go long or short. No USDC needed.
-6. Rules: settled by Phoenix's price, rules published before trading, on-chain check that every liquidated trade is paid.
+   - NVDAx holders average ~$519, earning ~2% today (CoinShares, Jul 2026)
+   - Phoenix: tokenized-stock margin "planned"; Ondo and Backpack already take stocks as margin
+   - Drift takes yield-bearing syrupUSDC as margin, yield keeps running
+4. And when a trade goes wrong
+   - Refund if liquidated: a prediction market on your liquidation pays you. Worst case on the button.
+5. Who's on the other side
+   - The same holders: their Earn shares back the refund markets and earn the premiums. (Backtest APY, labelled.)
+6. Rules: settled by Phoenix's price; loan ≤ 85% of what's locked; on-chain check that every liquidated refund is paid.
 
 ## 60-second demo
-1. Open NVDA up 10x, $100. Show two tickets: plain perp worst case −$100; desk.sol worst case −$40 (refund $60, cost included).
-2. Sign once. Show the transaction: Phoenix perp + prediction market in one tx.
-3. A price drop liquidates it (devnet, test USDC, replayed via the price relay). The prediction market resolves YES and $60 lands in the wallet, no action.
-4. Earnings moment: "NVDA reports Wednesday", same engine, max loss on the button.
-5. One line: "Who sells the protection? Stock holders, from a hedged vault, earning the fee."
-Close: "Perps and prediction markets, one trade."
+1. Earn: NVDAx in the vault, hedged, "Earning" with funding rate on screen.
+2. Tap Trade: Long, 5x, slide margin. Show the preview: locked from Earn, vault lends, USDC from you $0, liquidation price, most you can lose.
+3. Sign once. Show the transaction: vault loan + isolated perp, one tx.
+4. Price moves (devnet, replayed via the price relay). Close: profit lands in the wallet, shares back in Earn.
+5. Refund: a 10x trade with "Refund if liquidated" on, wick, the market pays out, no action.
+Close: "Your stocks earn. And they're your margin."
 
-## App emphasis (presentation only, no new features)
-- Lead: Trade tab with refund on by default, worst case on the button; This week.
-- Backstage: Stocks / Earn (answers "who pays"), plus Trade from Earn (holders' balance is their margin).
-- One-liner if asked: "Your stocks earn by backing other traders' worst case, and they double as your margin." 
+## App emphasis (presentation only)
+- Lead: Earn → Trade from Earn (the vault page's Trade tab).
+- Then: refund if liquidated (Trade tab, worst case on the button).
 - Don't mention in pitch: spot buying, pay-with-stock, "59 markets".
 
 ## Honesty rules
-- "Worst case", not "can't lose". Refund is a share of margin (default 60%), shown before signing.
+- "Most you can lose", not "can't lose". The loan is at most 85% of what's locked; a loss burns your locked shares.
+- Say the tail risk if asked: a gap past 15% or a failed hedge can leave a gap the vault absorbs (logged as bad_debt).
 - Devnet + test USDC in the demo, said out loud. "Backtest" next to any APY.
+- Refund is a share of margin (default 60%), shown before signing.

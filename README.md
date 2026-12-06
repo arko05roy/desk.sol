@@ -4,10 +4,11 @@
 
 # desk.sol
 
-### Perps that pay you back.
+### Your stocks earn. And they're your margin.
 
-**Get liquidated on a Phoenix perp, and a prediction market pays you.**
-Automatically. No claim form, no support ticket. Enforced on-chain.
+**Put a stock to Earn and it's hedged and earning funding. Want to trade? Go long or short
+straight from that balance, with no USDC. The vault lends the margin against your shares.**
+And if a wick liquidates you, a prediction market pays you back. Enforced on-chain.
 
 `Solana` · `Phoenix perps` · `pm-AMM prediction markets` · `Anchor` · `devnet`
 
@@ -17,32 +18,42 @@ Automatically. No claim form, no support ticket. Enforced on-chain.
 
 ## The 10-second version
 
-A perp gives you leverage, and one wick can wipe you out.
-desk.sol attaches a **prediction market on your own liquidation** to the trade:
+Your Earn balance is a stock **plus a short perp on the same stock**, so price moves cancel and it
+earns funding. desk.sol lets you open **a second perp on top of it**:
 
-> *"Will NVDA touch $120.92 before 12:00?"*
-
-You buy **YES** for a few cents on the dollar. If the wick comes and you're liquidated, the market
-resolves YES and the payout lands in your wallet. **Nobody files a claim. Nobody approves it.**
-The program refuses to sell you a refund that could fail to pay.
+> *Lock some Earn shares. The vault lends you the margin. Go long or short.*
 
 ```
-NVDA  Up 10×   $100 in
+You have $1,000 of NVDAx earning.  Long NVDA 5x, $200 margin.
 
-  Plain perp                    desk.sol
-  ───────────                   ─────────────────────────
-  Liquidated → −$100            Liquidated → −$100
-                                Refund     → +$60  (paid by the market)
-                                Cost       → −$3
-                                ─────────────────────────
-  Worst case: −$100             Worst case: −$43, shown on the button
+  Locked from Earn   ~$240 of shares   (still hedged, still earning)
+  Vault lends        $200.50           (margin + fee, up to 85% of what's locked)
+  USDC from you      $0
+
+  NVDA +10%  →  +$99 to your wallet, shares back in Earn
+  NVDA −10%  →  ~$100 of your locked shares burned, the rest back
+  Liquidated →  at most the loan, paid in your own shares. Nobody else's.
 ```
+
+**Why it holds together:** the shares you lock are hedged by the first perp, so they keep their
+value while the second perp trades. The loan is always smaller than what's locked, and your
+trade is isolated, so it can never lose more than the loan.
 
 ---
 
 ## Why this needs to exist
 
-Liquidations are the single most painful moment in perps, and today the only "refund" is a
+**Stock tokens sit idle.** The average NVDAx holder has about $519 in it (CoinShares, Jul 2026),
+and the yield on offer is around 2% (lending-based vaults). To trade it, you sell it or bring
+USDC somewhere else.
+
+- **Stocks as margin is where perps are heading.** Ondo Perps and Backpack (17 stocks and ETFs)
+  accept them; Phoenix has said tokenized-stock margin is planned, not shipped.
+- **Yield-bearing margin works.** Drift accepts syrupUSDC as margin and the yield keeps running.
+- **Nobody does it for a hedged stock.** desk.sol's Earn shares are hedged, so they make
+  steadier collateral than the bare stock, and they keep earning while you trade.
+
+**And when a trade goes wrong,** liquidations are the single most painful moment in perps, and today the only "refund" is a
 company deciding to be nice:
 
 - **Retail lost $344M** to forced liquidations on Hyperliquid's ten biggest markets (AFT, 2026).
@@ -62,12 +73,12 @@ desk.sol turns "maybe the venue refunds you" into **a market that has to pay**.
 
 | | What it is | Who it's for |
 |---|---|---|
-| **1. Buy perps** | Go Up or Down with leverage on 59 Phoenix markets (US stocks, gold, oil, FX), every day of the week, straight from desk.sol. A plain perp, your leverage, your call. | Anyone who wants leverage |
-| **2. Trade with the refund on** | Flip **"Refund if liquidated"** and the desk sizes your leverage so liquidation sits at the refund level. Perp + prediction market, **one signature**. | Traders who want leverage with a worst case |
-| **3. Import your Phoenix perp** | Paste your wallet and desk.sol pulls in your live Phoenix positions with their liquidation prices, from Phoenix's public trader-state API. *Read-only today; protecting them goes live with mainnet routing.* | Traders already on Phoenix, Solflare or Decrypt |
-| **4. Protect a position you already have** | Already in a trade? Tap **Protect**. desk.sol checks your position's own liquidation price on-chain and sells you its liquidation market. Your position is never touched: it stays yours. | Anyone already holding a perp |
-| **5. Earn by backing the refunds** | Deposit a stock. The vault holds it, shorts the same amount (so price moves cancel), and backs the refund markets. Holders earn the refund premiums plus funding. | Stock holders who want yield without price risk |
-| **6. Trade from your Earn balance** | Already earning? Tap **Trade** on the vault. Lock some of your Earn shares and the vault lends you the margin (up to 85% of what you lock) for a long or short. **No USDC needed.** Profit goes to your wallet; a loss is paid in the locked shares, never more than the loan. The locked shares keep earning. | Holders who want to trade without selling |
+| **1. Earn** | Deposit a stock. The vault holds it, shorts the same amount (so price moves cancel), and backs the refund markets. Holders earn the refund premiums plus funding. | Stock holders who want yield without price risk |
+| **2. Trade from your Earn balance** | Tap **Trade** on the vault. Lock some Earn shares and the vault lends you the margin (up to 85% of what you lock) for a long or short. **No USDC needed.** Profit goes to your wallet; a loss is paid in the locked shares, never more than the loan. The locked shares keep earning. | Holders who want to trade without selling |
+| **3. Buy perps** | Go Up or Down with leverage on 59 Phoenix markets (US stocks, gold, oil, FX), every day of the week, straight from desk.sol. A plain perp, your leverage, your call. | Anyone who wants leverage |
+| **4. Trade with the refund on** | Flip **"Refund if liquidated"** and the desk sizes your leverage so liquidation sits at the refund level. Perp + prediction market, **one signature**. | Traders who want leverage with a worst case |
+| **5. Protect a position you already have** | Already in a trade? Tap **Protect**. desk.sol checks your position's own liquidation price on-chain and sells you its liquidation market. Your position is never touched: it stays yours. | Anyone already holding a perp |
+| **6. Import your Phoenix perp** | Paste your wallet and desk.sol pulls in your live Phoenix positions with their liquidation prices, from Phoenix's public trader-state API. *Read-only today; protecting them goes live with mainnet routing.* | Traders already on Phoenix, Solflare or Decrypt |
 
 ---
 
@@ -108,6 +119,12 @@ This is checked:
 ---
 
 ## Proven on devnet
+
+**Trade from Earn** is deployed to devnet (`desk_vault`, 2026-12-07) and tested in LiteSVM
+(`trade_from_earn`): a 5x long up 10% paid $99 to the wallet; a 10x long liquidated by a
+stranger burned only the trader's locked shares, and the other depositor's balance held within
+0.5%. A devnet run of it is next.
+
 
 The v4 gate (`services/workers/src/hours/cover-e2e.ts`), run 2026-12-06 on AMD:
 
@@ -236,7 +253,7 @@ API=http://localhost:8788 SYMBOL=AMD LEV=3 pnpm --filter @desk/workers exec tsx 
 
 ---
 
-## Earn: who's on the other side
+## Earn: your balance, your margin
 
 Refund markets need someone to sell the protection. On desk.sol it's **stock holders**:
 
@@ -285,6 +302,6 @@ The assumptions and what's *not* counted are spelled out in the doc.
 
 <div align="center">
 
-**desk.sol** · Perps that pay you back. Settled on Solana.
+**desk.sol** · Your stocks earn, and they're your margin. Settled on Solana.
 
 </div>
