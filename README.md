@@ -77,17 +77,17 @@ sequenceDiagram
     autonumber
     actor T as Trader
     participant R as desk_router
-    participant P as Perp (Phoenix-priced)
-    participant M as pm-AMM market<br/>"touches $L before window end?"
+    participant P as Perp, Phoenix-priced
+    participant M as pm-AMM touch market
     participant W as Workers
 
     T->>R: Protect (one signature)
     R->>P: read position: margin, size, entry
-    R->>R: I2 check — liquidation price is at or beyond $L
-    R->>M: buy YES with the premium, into an escrow the program owns
-    Note over P: Price wicks through $L
+    R->>R: I2 check, liquidation price at or beyond level L
+    R->>M: buy YES with the premium into a program-owned escrow
+    Note over P: Price wicks through level L
     P-->>T: position liquidated
-    W->>M: window ends → resolve YES (price touched $L)
+    W->>M: window ends, resolve YES (price touched L)
     W->>R: claim_cover (permissionless)
     R->>T: payout in USDC, no action from the trader
 ```
@@ -142,28 +142,30 @@ transaction**, or nothing happens.
 
 ```mermaid
 flowchart LR
-    subgraph chain [Solana devnet]
-        R[desk_router<br/>refunded trades · covers · I2]
-        S[desk_perp_sim<br/>Phoenix-priced perps]
-        PM[pm-AMM<br/>touch markets]
-        V[desk_vault<br/>hedged stock vault]
-        SP[desk_spot<br/>test stock tokens]
+    subgraph onchain["Solana devnet"]
+        router["desk_router: refunded trades, covers, I2"]
+        perpsim["desk_perp_sim: Phoenix-priced perps"]
+        pmamm["pm-AMM: touch markets"]
+        vault["desk_vault: hedged stock vault"]
+        spot["desk_spot: test stock tokens"]
     end
-    PX[(Phoenix API<br/>prices · markets · trader state)]
-    API[api<br/>quote · build · cover]
-    WK[workers<br/>relay · creator · resolver · claimers · invariants]
-    FE[frontend<br/>Next.js]
+    phoenix[("Phoenix API: prices, markets, trader state")]
+    api["api: quote, build, cover"]
+    workers["workers: relay, creator, resolver, claimers, invariants"]
+    web["frontend: Next.js"]
 
-    FE --> API --> R
-    R --> S
-    R --> PM
-    V --> PM
-    V --> S
-    SP --> V
-    PX --> WK --> S
-    WK --> PM
-    WK --> R
-    PX --> API
+    web --> api
+    api --> router
+    router --> perpsim
+    router --> pmamm
+    vault --> pmamm
+    vault --> perpsim
+    spot --> vault
+    phoenix --> workers
+    workers --> perpsim
+    workers --> pmamm
+    workers --> router
+    phoenix --> api
 ```
 
 | Program | Devnet address | Role |
