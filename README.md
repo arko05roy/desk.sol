@@ -6,7 +6,7 @@
 
 ### Get liquidated. Get paid.
 
-Leverage on stocks, where every perp comes with a prediction market on its own liquidation.
+Leverage on stocks. Every perp comes with a prediction market on its own liquidation.
 
 `Solana` · `Phoenix perps` · `pm-AMM prediction markets` · `Anchor` · `devnet`
 
@@ -14,114 +14,55 @@ Leverage on stocks, where every perp comes with a prediction market on its own l
 
 ---
 
-## One trade, start to finish
+## One trade
 
-This happened on Solana devnet on 2026-12-06. Links below.
+> Long **AMD 3×**, $20. Tap **Protect**.
+> You get YES on *"Will AMD touch $420.92?"* for **$0.28**.
+> AMD crashes. You're liquidated.
+> The market resolves YES. **$11.98** hits your wallet.
 
-1. You go **long AMD at 3×** with **$20**. Liquidation sits at **$320.90**.
-2. You tap **Protect**. desk.sol buys you a prediction market on one question:
-   **"Will AMD touch $420.92 before the window ends?"**
-3. YES costs you **$0.28**. It pays **$11.98** if the answer is yes.
-4. AMD crashes to **$317.69**. Your perp is liquidated.
-5. The window ends. The market resolves **YES**. **$11.98 lands in your wallet.**
-
-After that you did nothing. Nobody filed a claim and nobody approved it.
+No claim. No approval. Real devnet run, links [below](#proof).
 
 ---
 
 ## The idea
 
-**Perps** give you leverage, and one wick can take everything.
-**Prediction markets** cap what you can lose, and give you no leverage.
-
-desk.sol puts both in one trade. The perp is your bet. The prediction market is your floor.
-You see the worst case before you sign:
+**The perp is your bet. The prediction market is your floor.**
 
 ```
-NVDA  Up 10×   $100 in
-
-  Plain perp                    desk.sol
-  ───────────                   ─────────────────────────
-  Liquidated → −$100            Liquidated → −$100
-                                Refund     → +$60  (paid by the market)
-                                Cost       → −$3
-                                ─────────────────────────
-  Worst case: −$100             Worst case: −$43, shown on the button
+NVDA Up 10×, $100      Plain perp   desk.sol
+Worst case             −$100        −$43   (shown on the button)
 ```
 
-### Why it always pays
-
-The refund only works if *liquidated* always means *touched*. So before it sells you one, the
-router runs the perp's own liquidation math one price tick past the refund level, on-chain. If
-any price could liquidate you without resolving the market YES, the transaction reverts and you
-pay nothing.
-
-**Liquidated means touched. Touched means paid.**
+Before selling a refund, the router checks on-chain that every price that could liquidate you
+resolves the market YES. If not, it reverts. **Liquidated means touched. Touched means paid.**
 
 ---
 
 ## Built for stocks
 
-desk.sol trades **59 Phoenix markets**: Nvidia, Tesla, AMD, gold, oil, FX. Prices are the live
-Phoenix mark, and you can trade every day of the week.
+59 Phoenix markets (Nvidia, Tesla, gold, oil, FX), every day of the week. Off-hours is when stock
+perps wick: one SK hynix share once liquidated **$57.4M** of longs in seconds.
 
-That's where liquidations hurt most. When Nasdaq is closed, stock perps follow thin off-hours
-prints. In July, one share printed off-hours took SK hynix down ~18% on trade.xyz and liquidated
-**$57.4M** of longs in seconds. trade.xyz paid people back by hand and called it *"not a
-precedent."* On desk.sol, the refund is a market that has to pay.
-
-What you can do:
-
-- **Trade with the refund on.** Pick a stock, a side and leverage. Perp + prediction market,
-  one signature.
-- **Protect a trade you already have.** Tap **Protect**. desk.sol reads your position's
-  liquidation price on-chain and sells you its market. The position stays yours.
-- **Trade plain perps.** No refund, your call.
-- **Trade "This week".** Earnings and macro moments, like "NVDA reports Wednesday". Pick a side,
-  max loss on the button.
-- **Import your Phoenix positions.** Paste a wallet and see your live Phoenix perps with their
-  liquidation prices. *Read-only until mainnet routing.*
+**Trade with the refund on** · **Protect** an open trade · plain perps · **This week** earnings
+moments · import your **Phoenix** positions (read-only).
 
 ---
 
-## Who pays the refund: stock holders
+## Who pays: stock holders
 
-Every refund market needs a seller. On desk.sol it's people who hold the stock.
+Holders put stock into **Earn**. The vault shorts the same amount, so price moves cancel, and
+sells the refunds. They earn the premiums plus funding (90-day backtest: 52–95% APY, a model,
+`docs/s5-apy.md`).
 
-They deposit it into **Earn**. The vault keeps the stock and **shorts the same amount**, so price
-moves cancel out. Then it sells the refunds and earns the premiums, plus funding on the short.
-
-**90-day backtest** on public Phoenix data (`docs/s5-apy.md`, a model, not a promise):
-
-| | TSLA | MU | NVDA | GOOGL | AMZN |
-|---|---:|---:|---:|---:|---:|
-| Backtest APY | 95.4% | 66.6% | 62.6% | 54.9% | 52.0% |
-
-The assumptions and what's *not* counted are spelled out in the doc.
-
-
-### And their balance is their margin
-
-An Earn balance is a stock plus a short perp, so it holds its value. That makes it good margin
-for a second perp. Lock some Earn shares, the vault lends the margin, go long or short.
-**No USDC needed.**
+**And their balance is their margin.** Lock Earn shares, the vault lends, go long or short on a
+second perp. **$0 USDC.** A loss is paid in your own shares, never more than the loan.
 
 ```
-$1,000 of NVDAx earning  →  Long NVDA 5×, $200 margin
-
-  Locked from Earn   ~$240 of shares   (still hedged, still earning)
-  Vault lends        $200.50           (margin + fee, up to 85% of what's locked)
-  USDC from you      $0
-
-  NVDA +10%  →  +$99 to your wallet, shares back in Earn
-  NVDA −10%  →  ~$100 of your locked shares burned, the rest back
+$1,000 NVDAx earning → Long 5×, $200 margin
+Locked ~$240 · Vault lends $200.50 · You pay $0
++10% → +$99 to you      −10% → ~$100 of your shares burned
 ```
-
-Your trade is its own isolated perp, so it can't lose more than the loan. The loan is always
-smaller than what you locked, and a loss is paid in your shares, never anyone else's.
-
-So the same person can hold a stock, earn on it, back other traders' refunds, and trade it with
-leverage, from one balance.
 
 ---
 
@@ -159,13 +100,8 @@ sequenceDiagram
 | Window ends, market resolves, `claim_cover` | **$11.976076 paid**, exactly the YES bought | [`2nWvBjZZ…`](https://explorer.solana.com/tx/2nWvBjZZ5LrvzmwJxPyyoQ8TtFTwMdozP5nsBZiCToPSY2bgM3EjnUeTREdWRf8Jk568mzFic69T3GHu3tKmNhQj?cluster=devnet) |
 
 
-**The guarantee** is checked three ways: a unit test over a grid of leverage × maintenance margin
-× size × entry × level (>1,000 cases, every price step scanned), LiteSVM against the real pm-AMM
-program dumped from devnet, and the devnet run above.
-
-**Trading from Earn** is deployed to devnet and tested in LiteSVM (`trade_from_earn`): a 5× long
-up 10% paid $99 to the wallet, and a 10× long liquidated by a stranger burned only that trader's
-locked shares. The other depositor's balance held within 0.5%.
+Tested over 1,000+ cases, in LiteSVM against the real pm-AMM, and on devnet. Trading from Earn
+is deployed and tested in LiteSVM (`trade_from_earn`); its devnet run is next.
 
 ---
 
