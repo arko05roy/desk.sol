@@ -18,7 +18,7 @@ Leverage on tokenized stocks. Every perp comes with a prediction market on its o
 
 <div align="center">
 
-| 📈 Perp | ➕ | 🎯 Prediction market | 🟰 | desk.sol |
+| Perp | + | Prediction market | = | desk.sol |
 |:---:|:---:|:---:|:---:|:---:|
 | your bet | | your floor | | **one trade, one signature** |
 
@@ -58,15 +58,15 @@ favors, and insurance funds protect the exchange, not you.
 
 ## Features
 
-| | Feature | |
-|:---:|---|---|
-| 🛡️ | **Trade with the refund on** | Perp + prediction market, one signature, worst case on the button |
-| 🩹 | **Protect** | Add a refund to a trade you already have. Your position stays yours |
-| 📊 | **59 Phoenix markets** | Nvidia, Tesla, AMD, gold, oil, FX. Live Phoenix price, every day |
-| 📅 | **This week** | Earnings and macro moments. Pick a side, max loss on the button |
-| 🔗 | **Import from Phoenix** | See your live Phoenix perps and their liquidation prices *(read-only)* |
-| 💰 | **Earn** | Deposit a tokenized stock. Hedged, sells the refunds, earns premiums + funding *(backtest 52–95% APY, a model)* |
-| 🔁 | **Trade from Earn** | Your Earn balance is your margin. Vault lends up to 85%. **$0 USDC.** Loss paid in your own shares |
+| Feature | |
+|---|---|
+| **Trade with the refund on** | Perp + prediction market, one signature, worst case on the button |
+| **Protect** | Add a refund to a trade you already have. Your position stays yours |
+| **59 Phoenix markets** | Nvidia, Tesla, AMD, gold, oil, FX. Live Phoenix price, every day |
+| **This week** | Earnings and macro moments. Pick a side, max loss on the button |
+| **Import from Phoenix** | See your live Phoenix perps and their liquidation prices *(read-only)* |
+| **Earn** | Deposit a tokenized stock. Hedged, sells the refunds, earns premiums + funding *(backtest 52–95% APY, a model)* |
+| **Trade from Earn** | Your Earn balance is your margin. Vault lends up to 85%. **$0 USDC.** Loss paid in your own shares |
 
 > **Liquidated means touched. Touched means paid.** The router checks on-chain that every price
 > that could liquidate you resolves the market YES, or the trade reverts.
