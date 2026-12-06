@@ -16,73 +16,64 @@ Leverage on tokenized stocks. Every perp comes with a prediction market on its o
 
 ## Idea
 
-**The perp is your bet. The prediction market is your floor.**
+<div align="center">
 
-desk.sol lets you trade tokenized stocks with leverage on Phoenix perps. Every perp can carry a
-prediction market on its own liquidation: *"Will AMD touch $420.92 before the window ends?"*
-You buy YES for a few cents. If a wick liquidates you, the market resolves YES and pays you.
-No claim, no approval.
+| 📈 Perp | ➕ | 🎯 Prediction market | 🟰 | desk.sol |
+|:---:|:---:|:---:|:---:|:---:|
+| your bet | | your floor | | **one trade, one signature** |
 
-```
-NVDA Up 10×, $100      Plain perp   desk.sol
-Worst case             −$100        −$43   (shown on the button)
-```
+</div>
 
-The sellers are tokenized-stock holders in a hedged vault, and that same balance is their
-margin for a perp of their own.
+Every perp can carry a market on its own liquidation:
+
+> ***"Will AMD touch $420.92 before the window ends?"***
+> Buy YES for a few cents. Get liquidated → it resolves YES → **you get paid.** No claim, no approval.
+
+| NVDA Up 10×, $100 | Plain perp | desk.sol |
+|---|:---:|:---:|
+| **Worst case** | −$100 | **−$43** |
+
+The sellers are tokenized-stock holders in a hedged vault, and that same balance is their margin.
 
 ---
 
 ## Problem
 
-- **Liquidation takes everything.** Retail lost **$344M** to forced liquidations on
-  Hyperliquid's ten biggest markets (AFT, 2026). None of it came back.
-- **Tokenized-stock perps wick off-hours.** When Nasdaq is closed, prices follow thin prints.
-  One SK hynix share took its perp down ~18% on trade.xyz and liquidated **$57.4M** of longs in
-  seconds (Jul 2026).
-- **Refunds are favors.** trade.xyz paid people back by hand and called it *"not a precedent."*
-  Insurance funds protect the exchange, not the trader.
-- **Tokenized stocks sit idle.** The average NVDAx holder has ~$519 in it, earning ~2%. To trade
-  it with leverage, you sell it or bring USDC somewhere else.
+| **$344M** | **$57.4M** | **"Not a precedent"** | **~$519 · ~2%** |
+|:---:|:---:|:---:|:---:|
+| lost by retail to liquidations on Hyperliquid's top 10 markets (AFT, 2026) | of longs liquidated in seconds by **one** off-hours SK hynix share (trade.xyz, Jul 2026) | how trade.xyz described paying traders back by hand | the average NVDAx holding, and what it earns. Idle. |
+
+Liquidation takes everything. Tokenized-stock perps wick when Nasdaq is closed. Refunds are
+favors, and insurance funds protect the exchange, not you.
 
 ---
 
 ## Market
 
-- **People already pay for a floor.** ~543,000 German retail traders use turbo certificates,
-  leverage with a known worst case (BaFin). Nexus Mutual sells leveraged-liquidation cover.
-- **Tokenized stocks on Solana:** ~$607M supply across ~1.89M holder addresses; xStocks alone
-  has 57k+ holders and $3B on-chain volume.
-- **Perps and prediction markets are merging.** Polymarket launched perps (Sep 2026); Kalshi
-  runs perps next to its markets, as a separate account.
-- **Tokenized stocks as margin is where venues are heading.** Ondo and Backpack take them;
-  Phoenix has said it's planned.
+| **~543,000** | **~$607M** | **Sep 2026** | **Ondo · Backpack** |
+|:---:|:---:|:---:|:---:|
+| German retail traders using turbos: leverage with a known worst case (BaFin) | tokenized stocks on Solana, across ~1.89M holder addresses | Polymarket launches perps; Kalshi runs them as a separate account | already take tokenized stocks as margin. Phoenix: planned |
 
 ---
 
 ## Features
 
-| | What it does |
-|---|---|
-| **Trade with the refund on** | Pick a tokenized stock, a side and leverage. Perp + prediction market in **one signature**. The worst case is on the button. |
-| **Protect** | Already in a trade? Tap **Protect**. desk.sol reads your position's liquidation price on-chain and sells you its market. The position stays yours. |
-| **59 Phoenix markets** | Nvidia, Tesla, AMD, gold, oil, FX, at the live Phoenix price, every day of the week. |
-| **This week** | Earnings and macro moments ("NVDA reports Wednesday"): pick a side, max loss on the button. |
-| **Import from Phoenix** | Paste a wallet, see your live Phoenix perps and their liquidation prices. *Read-only until mainnet routing.* |
-| **Earn** | Deposit a tokenized stock. The vault shorts the same amount so price moves cancel, sells the refunds, and earns the premiums plus funding (90-day backtest 52–95% APY, a model, `docs/s5-apy.md`). |
-| **Trade from Earn** | Your Earn balance is your margin: lock shares, the vault lends up to 85%, go long or short on a second perp. **$0 USDC.** A loss is paid in your own shares, never more than the loan. |
+| | Feature | |
+|:---:|---|---|
+| 🛡️ | **Trade with the refund on** | Perp + prediction market, one signature, worst case on the button |
+| 🩹 | **Protect** | Add a refund to a trade you already have. Your position stays yours |
+| 📊 | **59 Phoenix markets** | Nvidia, Tesla, AMD, gold, oil, FX. Live Phoenix price, every day |
+| 📅 | **This week** | Earnings and macro moments. Pick a side, max loss on the button |
+| 🔗 | **Import from Phoenix** | See your live Phoenix perps and their liquidation prices *(read-only)* |
+| 💰 | **Earn** | Deposit a tokenized stock. Hedged, sells the refunds, earns premiums + funding *(backtest 52–95% APY, a model)* |
+| 🔁 | **Trade from Earn** | Your Earn balance is your margin. Vault lends up to 85%. **$0 USDC.** Loss paid in your own shares |
 
-**Liquidated means touched. Touched means paid.** Before selling a refund, the router checks
-on-chain that every price that could liquidate you resolves the market YES. If not, it reverts.
+> **Liquidated means touched. Touched means paid.** The router checks on-chain that every price
+> that could liquidate you resolves the market YES, or the trade reverts.
 
-**A full run on devnet** (2026-12-06, AMD):
+**A full run on devnet** · AMD · 2026-12-06
 
-| Step | Result | Transaction |
-|---|---|---|
-| Open a plain 3× perp, no refund | entry $447.77 · liquidation $320.90 | [`Vhyv99JU…`](https://explorer.solana.com/tx/Vhyv99JUi1bneofm2zcGsByTJriJdCXpRvoUuH1cuS3WjDwgAiMRVioaS1nA6x364SKJi2iEtX2MDfNZpZgM8pG?cluster=devnet) |
-| Protect it afterwards | paid **$0.28** for **$11.98** of YES · level $420.92 · I2 passed on-chain | [`57YbTZSV…`](https://explorer.solana.com/tx/57YbTZSVzDTcmxd3jf2ygtPkLoB4WJUkP3u6Ra9zXWGJZbMhCQsHabQAh8Ggn8YMSoj3FkMFtAPRRWnYihDpDMFy?cluster=devnet) |
-| Crash + liquidation (outside the router) | price $317.69 → position liquidated | [`2kDaaaqT…`](https://explorer.solana.com/tx/2kDaaaqTwuqF3LBCaWGBURedvRXCVUwjD95Us22FHtZFSu33PUbTEYBgLgd4HHbdZC1dUoaQrUFpbfu8PRnnhcTA?cluster=devnet) |
-| Window ends, market resolves, `claim_cover` | **$11.976076 paid**, exactly the YES bought | [`2nWvBjZZ…`](https://explorer.solana.com/tx/2nWvBjZZ5LrvzmwJxPyyoQ8TtFTwMdozP5nsBZiCToPSY2bgM3EjnUeTREdWRf8Jk568mzFic69T3GHu3tKmNhQj?cluster=devnet) |
+[Open 3×](https://explorer.solana.com/tx/Vhyv99JUi1bneofm2zcGsByTJriJdCXpRvoUuH1cuS3WjDwgAiMRVioaS1nA6x364SKJi2iEtX2MDfNZpZgM8pG?cluster=devnet) → [Protect, $0.28](https://explorer.solana.com/tx/57YbTZSVzDTcmxd3jf2ygtPkLoB4WJUkP3u6Ra9zXWGJZbMhCQsHabQAh8Ggn8YMSoj3FkMFtAPRRWnYihDpDMFy?cluster=devnet) → [Liquidated at $317.69](https://explorer.solana.com/tx/2kDaaaqTwuqF3LBCaWGBURedvRXCVUwjD95Us22FHtZFSu33PUbTEYBgLgd4HHbdZC1dUoaQrUFpbfu8PRnnhcTA?cluster=devnet) → [**Paid $11.98**](https://explorer.solana.com/tx/2nWvBjZZ5LrvzmwJxPyyoQ8TtFTwMdozP5nsBZiCToPSY2bgM3EjnUeTREdWRf8Jk568mzFic69T3GHu3tKmNhQj?cluster=devnet)
 
 ---
 
@@ -141,6 +132,9 @@ flowchart LR
     phoenix --> api
 ```
 
+<details>
+<summary><b>Programs and workers</b></summary>
+
 | Program | Devnet address | Role |
 |---|---|---|
 | `desk_router` | `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` | Atomic perp + refund open, `protect_position`, claims, I2 |
@@ -153,9 +147,12 @@ flowchart LR
 against the rule), hour/refund/**cover** claimers, keeper closes, and an invariant checker that
 recomputes I1–I3 and the vault's books every tick.
 
+</details>
+
 ---
 
-## Repo map
+<details>
+<summary><b>Repo map</b></summary>
 
 ```
 programs/
@@ -175,6 +172,8 @@ services/
   workers/            relay, resolver, claimers, invariants, devnet gates
 frontend/             Next.js landing + app (Trade, Earn, Your trades)
 ```
+
+</details>
 
 ---
 
