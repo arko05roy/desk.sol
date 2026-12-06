@@ -10,7 +10,7 @@ desk.sol puts a prediction market on your perp's liquidation. Go long Nvidia at 
 buys you a market on your own wick. Get liquidated, and the market pays you back. Hold Tesla, and
 your shares sell that refund to other traders, earn on it, and double as margin for your own perp.
 
-Solana devnet · Phoenix prices · pm-AMM prediction markets · 59 markets · one signature
+<img src="frontend/public/partners/solana.svg" height="16" alt="Solana" /> Solana devnet &nbsp;·&nbsp; <img src="frontend/public/partners/phoenix-mark.svg" height="16" alt="Phoenix" /> Phoenix prices &nbsp;·&nbsp; pm-AMM prediction markets &nbsp;·&nbsp; one signature
 
 </div>
 
@@ -18,15 +18,19 @@ Solana devnet · Phoenix prices · pm-AMM prediction markets · 59 markets · on
 
 ## The problem
 
-Perps take everything the moment a wick touches your liquidation price. Retail lost **$344M**
-that way on Hyperliquid's ten biggest markets in 2026. None of it came back.
+For as long as perps have existed, liquidations have been part of the deal. A wick touches your
+liquidation price and everything is gone. Reports put retail's losses at **$344M** on
+Hyperliquid's ten biggest markets in 2026 alone (AFT), and none of it came back.
 
 On tokenized-stock perps it's worse, because the wick comes while Nasdaq sleeps. In July, **one**
 off-hours SK hynix share liquidated **$57.4M** of longs in seconds. trade.xyz paid people back by
 hand and called it *"not a precedent."* Insurance funds exist so the exchange survives your
 liquidation. Nothing exists so that you do.
 
-Meanwhile the people holding those tokenized stocks earn about **2%** on them.
+Tokenized stocks are one of the biggest assets on-chain now, about **$607M** on Solana alone, and
+there's still no good use for them. Holders park them in vaults and earn about **2%**.
+desk.sol lets them back their own perp: the shares earn by selling refunds to other traders, and
+the same balance is margin for a long or short of their own.
 
 ## The fix
 
