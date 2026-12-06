@@ -67,6 +67,7 @@ desk.sol turns "maybe the venue refunds you" into **a market that has to pay**.
 | **3. Import your Phoenix perp** | Paste your wallet and desk.sol pulls in your live Phoenix positions with their liquidation prices, from Phoenix's public trader-state API. *Read-only today; protecting them goes live with mainnet routing.* | Traders already on Phoenix, Solflare or Decrypt |
 | **4. Protect a position you already have** | Already in a trade? Tap **Protect**. desk.sol checks your position's own liquidation price on-chain and sells you its liquidation market. Your position is never touched: it stays yours. | Anyone already holding a perp |
 | **5. Earn by backing the refunds** | Deposit a stock. The vault holds it, shorts the same amount (so price moves cancel), and backs the refund markets. Holders earn the refund premiums plus funding. | Stock holders who want yield without price risk |
+| **6. Trade from your Earn balance** | Already earning? Tap **Trade** on the vault. Lock some of your Earn shares and the vault lends you the margin (up to 85% of what you lock) for a long or short. **No USDC needed.** Profit goes to your wallet; a loss is paid in the locked shares, never more than the loan. The locked shares keep earning. | Holders who want to trade without selling |
 
 ---
 
@@ -172,7 +173,7 @@ flowchart LR
 |---|---|---|
 | `desk_router` | `CaTBesYqZ4siccy7bPcTPBvpJLQVv16Gf91uhVjhqfRE` | Atomic perp + refund open, `protect_position`, claims, I2 |
 | `desk_perp_sim` | `FpDtebYJHyH9o2XvXn93zmCakbCkHRKaNmCbajB19vba` | Isolated-margin perps priced by the Phoenix relay (Phoenix has no devnet) |
-| `desk_vault` | `HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy` | Stock deposits, hedged short, funding, seeds refund markets |
+| `desk_vault` | `HB4DGRJw3Bxgemg9Zc74fgw8EiKQzPyBaXi7azPsNpUy` | Stock deposits, hedged short, funding, seeds refund markets, lends margin against Earn shares |
 | `desk_spot` | `Cmk8HfFGD4wBNaFJtKGVns4ziAmLRo4bHnKPftSgHkNp` | Test stock tokens (the way into the vault on devnet) |
 | pm-AMM | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` | Prediction markets (not ours) |
 
@@ -198,7 +199,7 @@ packages/
   venues/             Phoenix, pm-AMM, sim adapters
   shared/ db/         types, schema
 services/
-  api/                Fastify: /perps, /refunded, /cover, /cover/phoenix, /vault …
+  api/                Fastify: /perps, /refunded, /cover, /cover/phoenix, /earn, /earn/margin …
   workers/            relay, resolver, claimers, invariants, devnet gates
 frontend/             Next.js landing + app (Trade, Earn, Your trades)
 ```
@@ -242,6 +243,9 @@ Refund markets need someone to sell the protection. On desk.sol it's **stock hol
 1. Deposit a stock token.
 2. The vault shorts the same amount on the perp, so the position is hedged and price moves cancel.
 3. The vault seeds the refund markets and earns the premiums, plus funding on the short.
+4. **Your Earn balance doubles as margin.** Lock shares, the vault lends the margin, and you go
+   long or short on the same stock. Because the shares are hedged, they hold their value while
+   you trade, so the loan is always covered. A loss burns your locked shares, not anyone else's.
 
 **90-day backtest** on public Phoenix data (`docs/s5-apy.md`, a model, not a promise):
 
@@ -262,6 +266,10 @@ The assumptions and what's *not* counted are spelled out in the doc.
 - **A touch pays even without a liquidation.** The market asks "did price touch the level?",
   so if price touches it and recovers, you still get paid.
 - **Windows end.** A refund covers one window (minutes to 4 hours); it doesn't renew yet.
+- **Trading from Earn has one tail risk.** If the hedge itself fails or price gaps more than 15%
+  while a trade is open, the locked shares can be worth less than the loan. The vault eats the
+  gap and logs it on-chain as `bad_debt`. A liquidated trade is settled by tapping **Settle**
+  (no keeper does it yet).
 
 ---
 

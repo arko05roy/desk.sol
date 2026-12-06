@@ -1,4 +1,4 @@
-# desk.sol: demo + pitch (2:30, ~390 spoken words)
+# desk.sol: demo + pitch (2:30, ~410 spoken words)
 
 ## 0:00–0:20 · The problem
 *Screen: title card "desk.sol: perps that pay you back", then the liquidation stat.*
@@ -37,7 +37,7 @@ Before selling cover, our router runs the perp's own liquidation math one price 
 *Screen: three numbers.*
 
 - **Demand:** traders already pay for floors. Germany has about **543,000** retail turbo-certificate traders, and Nexus Mutual has over **$9.5 million** in active leveraged-liquidation cover.
-- **Supply:** on Solana, **JLP** shows LPs will back roughly **$770 million** against traders. desk.sol's sellers are stock holders: they deposit shares, we hedge them, and they earn the cover premiums plus funding. Our 90-day backtest shows **52–95% APY**, labelled as a model.
+- **Supply:** on Solana, **JLP** shows LPs will back roughly **$770 million** against traders. desk.sol's sellers are stock holders: they deposit shares, we hedge them, and they earn the cover premiums plus funding. Our 90-day backtest shows **52–95% APY**, labelled as a model. And that balance is their margin: lock shares, the vault lends, go long or short, no USDC needed.
 - **Revenue:** a builder fee on every perp, and a **1% creator fee** on every outcome market.
 
 ## 2:20–2:30 · Close

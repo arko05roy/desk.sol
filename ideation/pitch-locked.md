@@ -30,6 +30,7 @@ Perps: leverage, but one wick wipes you out. Prediction markets: capped loss, bu
    - This week: earnings moments, a side and a fixed max loss, settles itself
 5. Who's on the other side (one line + link)
    - Stock holders sell the protection from a hedged vault and earn the fees. (Backtest APY, labelled.)
+   - And their Earn balance is their margin: lock shares, the vault lends, go long or short. No USDC needed.
 6. Rules: settled by Phoenix's price, rules published before trading, on-chain check that every liquidated trade is paid.
 
 ## 60-second demo
@@ -42,7 +43,8 @@ Close: "Perps and prediction markets, one trade."
 
 ## App emphasis (presentation only, no new features)
 - Lead: Trade tab with refund on by default, worst case on the button; This week.
-- Backstage: Stocks / Earn (answers "who pays").
+- Backstage: Stocks / Earn (answers "who pays"), plus Trade from Earn (holders' balance is their margin).
+- One-liner if asked: "Your stocks earn by backing other traders' worst case, and they double as your margin." 
 - Don't mention in pitch: spot buying, pay-with-stock, "59 markets".
 
 ## Honesty rules

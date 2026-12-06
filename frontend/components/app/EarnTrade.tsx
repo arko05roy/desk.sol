@@ -15,7 +15,8 @@ import { fromBase64, sendTransaction } from "@/lib/rpc";
 import { useWallet } from "@/lib/wallet";
 import { toast } from "./Toast";
 
-const LEVS = [2, 3, 5, 10] as const;
+const MAX_LEV = 10;
+const LEVS = [1, 2, 5, 10] as const;
 const TICKS = [25, 50, 75, 100] as const;
 /** Mirrors MARGIN_LTV_BPS; the server's preview is the real check. */
 const LTV = 0.85;
@@ -136,14 +137,30 @@ export function EarnTrade({ v, s, onDone }: { v: EarnVault; s: StockRow; onDone:
 
       <div className="field">
         <div className="field-row">
-          <span className="label">Leverage</span>
+          <span className="label" id="et-lev">
+            Leverage
+          </span>
         </div>
-        <div className="ev-ticks num et-levs">
-          {LEVS.map((l) => (
-            <button key={l} type="button" aria-pressed={lev === l} onClick={() => setLev(l)}>
-              {l}x
-            </button>
-          ))}
+        <div className="ev-slide" style={{ "--p": `${((lev - 1) / (MAX_LEV - 1)) * 100}%` } as CSSProperties}>
+          <span className="num ev-pct">{lev}x</span>
+          <input
+            className="ev-range"
+            type="range"
+            min={1}
+            max={MAX_LEV}
+            step={1}
+            value={lev}
+            onChange={(e) => setLev(Number(e.target.value))}
+            aria-labelledby="et-lev"
+            aria-valuetext={`${lev} times`}
+          />
+          <div className="ev-ticks num">
+            {LEVS.map((l) => (
+              <button key={l} type="button" aria-pressed={lev === l} onClick={() => setLev(l)}>
+                {l}x
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
