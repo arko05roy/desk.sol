@@ -63,7 +63,7 @@ export function Hero() {
         focus={[0.5, 0.62]}
         zoom={1.25}
         initialDots={0}
-        patch={[0.34, 0.37, 0.66, 0.56]}
+        patch={[0.34, 0.37, 0.66, 0.54]}
         patchOffset={[0.3, 0]}
         patchMaxWidth={820}
         className="hero-canvas"
