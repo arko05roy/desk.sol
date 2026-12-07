@@ -517,7 +517,9 @@ body::before {
   .hero-sub { font-size: 1.08rem; line-height: 1.4; max-width: 34ch; }
   .hero-side { gap: 16px; }
   .hero-ctas .btn { flex: 1 1 140px; }
-  .hero-name { top: 30svh; }
+  .hero-name { top: 37svh; }
+  .hero-tag { font-size: 0.95rem; }
+  .hero-ctas .btn { white-space: nowrap; padding: 0 16px; }
 }
 @media (max-width: 640px) {
   :root { --gutter: 0px; }
@@ -551,6 +553,7 @@ body::before {
   .feature-card { min-height: 340px; padding: 22px; }
   .feature-card h3 { font-size: 1.6rem; }
   .fc-0 { background-size: cover !important; }
+  .feature-card::before { background: linear-gradient(180deg, rgb(11 11 11 / 0.55) 0%, rgb(11 11 11 / 0.3) 40%, rgb(11 11 11 / 0.9) 100%); }
   .receipt { margin: 20px 0; transform: rotate(-2deg); }
   .receipt-amt { font-size: 2rem; }
 
