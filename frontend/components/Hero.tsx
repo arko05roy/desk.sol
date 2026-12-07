@@ -64,12 +64,12 @@ export function Hero() {
         zoom={1.25}
         initialDots={0}
         patch={[0.355, 0.4, 0.645, 0.53]}
-        patchOffset={[0, -0.14]}
+        patchOffset={[0.3, 0]}
         patchMaxWidth={820}
         className="hero-canvas"
       />
       <div className="hero-name">
-        <p className="hero-wordmark hero-wordmark-m" aria-hidden="true"><Mark />desk<span className="dot">.</span>sol</p>
+        <p className="hero-wordmark hero-wordmark-m" aria-hidden="true"><Mark /><span>desk.sol</span></p>
         <p className="hero-tag">Wall Street&rsquo;s trading desk, in your wallet.</p>
       </div>
       <p className="hero-cue" aria-hidden="true"><span />Scroll to step through</p>
