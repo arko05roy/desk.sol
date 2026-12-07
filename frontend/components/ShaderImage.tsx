@@ -114,6 +114,8 @@ type Props = {
   /** Paint over a baked-in element: [x0,y0,x1,y1] in image UV, filled from `patchOffset`. */
   patch?: [number, number, number, number];
   patchOffset?: [number, number];
+  /** Apply `patch` only when the canvas is at most this many CSS px wide. */
+  patchMaxWidth?: number;
   zoom?: number;
   /** Image-UV y the visible area must not reach above (zooms in from the bottom to keep it out). */
   minTop?: number;
@@ -136,7 +138,7 @@ function loadTexture(gl: WebGLRenderingContext, unit: number, src: string, onRea
 }
 
 export const ShaderImage = forwardRef<ShaderHandle, Props>(function ShaderImage(
-  { src, portal, mode, focus = [0.5, 0.5], initial = 0, initialDots, className, patch = [0, 0, 0, 0], patchOffset = [0, 0], zoom = 1, minTop },
+  { src, portal, mode, focus = [0.5, 0.5], initial = 0, initialDots, className, patch = [0, 0, 0, 0], patchOffset = [0, 0], patchMaxWidth, zoom = 1, minTop },
   ref
 ) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -230,6 +232,10 @@ export const ShaderImage = forwardRef<ShaderHandle, Props>(function ShaderImage(
       gl.viewport(0, 0, el.width, el.height);
       gl.uniform2f(uRes, el.width, el.height);
       gl.uniform1f(uCell, Math.round((el.clientWidth < 700 ? 7 : 10) * dpr));
+      if (patchMaxWidth !== undefined) {
+        const on = el.clientWidth <= patchMaxWidth;
+        gl.uniform4f(u("uPatch"), on ? patch[0] : 0, on ? patch[1] : 0, on ? patch[2] : 0, on ? patch[3] : 0);
+      }
       fitZoom();
       draw.current();
     };
