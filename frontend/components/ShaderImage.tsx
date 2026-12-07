@@ -39,8 +39,15 @@ vec2 cover(vec2 uv){
   return vec2(.5,1.) + (r-vec2(.5,1.))/uZoom;
 }
 vec3 tex(vec2 uv){
-  if (uv.x>uPatch.x && uv.x<uPatch.z && uv.y>uPatch.y && uv.y<uPatch.w) uv += uPatchOff;
-  return texture2D(uTex, uv).rgb;
+  vec3 o = texture2D(uTex, uv).rgb;
+  if (uv.x>uPatch.x && uv.x<uPatch.z && uv.y>uPatch.y && uv.y<uPatch.w) {
+    // feather the patch into the photo so its edges don't show
+    float f = .022;
+    float w = smoothstep(0., f, uv.y-uPatch.y) * smoothstep(0., f, uPatch.w-uv.y)
+            * smoothstep(0., f*.6, uv.x-uPatch.x) * smoothstep(0., f*.6, uPatch.z-uv.x);
+    return mix(o, texture2D(uTex, uv + uPatchOff).rgb, w);
+  }
+  return o;
 }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
 float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
