@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MarketDodge } from "./MarketDodge";
 import { OfflineScroll } from "./OfflineScroll";
 import { SmoothScroll } from "@/components/SmoothScroll";
@@ -127,9 +127,15 @@ const JOKES: Record<string, JokeProps> = {
 };
 
 /** Curly hand-drawn path from (x0,y0) (the note) to (x1,y1) (the word), with one loop in the middle. */
-function curl(x0: number, y0: number, x1: number, y1: number) {
+function curl(x0: number, y0: number, x1: number, y1: number, loop = true) {
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, sx = Math.sign(x1 - x0) || -1;
   const r = 13;
+  if (!loop) {
+    // single swoop (tight vertical space): bow out sideways, come in from below
+    const line = `M ${x0} ${y0} C ${x0 + sx * 6} ${y0 - 30}, ${x1 - sx * 40} ${y1 + 34}, ${x1} ${y1}`;
+    const tx = x1 - (x1 - sx * 40), ty = y1 - (y1 + 34);
+    return { line, head: headAt(x1, y1, tx, ty) };
+  }
   const line = [
     `M ${x0} ${y0}`,
     `C ${x0 + sx * 18} ${y0 + 14}, ${mx - sx * 26} ${my + 22}, ${mx} ${my + r}`,
@@ -137,25 +143,28 @@ function curl(x0: number, y0: number, x1: number, y1: number) {
     `C ${mx - sx * 16} ${my - r + 2}, ${mx - sx * 14} ${my + 8}, ${mx + sx * 6} ${my + 4}`,
     `C ${mx + sx * 30} ${my}, ${x1 - sx * 26} ${y1 + 16}, ${x1} ${y1}`,
   ].join(" ");
-  // arrowhead along the last tangent
-  const tx = x1 - (x1 - sx * 26), ty = y1 - (y1 + 16);
+  return { line, head: headAt(x1, y1, sx * 26, -16) };
+}
+/** Arrowhead at (x, y) for a curve arriving with tangent (tx, ty). */
+function headAt(x: number, y: number, tx: number, ty: number) {
   const len = Math.hypot(tx, ty) || 1, ux = tx / len, uy = ty / len, L = 10;
   const rot = (a: number) => [ux * Math.cos(a) - uy * Math.sin(a), ux * Math.sin(a) + uy * Math.cos(a)];
   const [ax, ay] = rot(Math.PI - 0.5), [bx, by] = rot(Math.PI + 0.5);
-  const head = `M ${x1 + ax * L} ${y1 + ay * L} L ${x1} ${y1} L ${x1 + bx * L} ${y1 + by * L}`;
-  return { line, head };
+  return `M ${x + ax * L} ${y + ay * L} L ${x} ${y} L ${x + bx * L} ${y + by * L}`;
 }
 
-type Place = { left: number; top: number; from: [number, number]; to: [number, number]; ready: boolean };
+type Place = { left: number; top: number; from: [number, number]; to: [number, number]; loop: boolean; ready: boolean };
+const noop = () => () => {};
 
 function Joke({ id }: { id: keyof typeof JOKES }) {
   const j = JOKES[id];
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<Place>({ left: 0, top: 0, from: [0, 0], to: [0, 0], ready: false });
+  const [place, setPlace] = useState<Place>({ left: 0, top: 0, from: [0, 0], to: [0, 0], loop: true, ready: false });
   const wordRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLSpanElement>(null);
   const close = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const touch = useSyncExternalStore(noop, () => matchMedia("(hover: none)").matches, () => false);
 
   const layout = () => {
     const r = wordRef.current?.getBoundingClientRect();
@@ -166,12 +175,15 @@ function Joke({ id }: { id: keyof typeof JOKES }) {
       // top-right of the word; arrow from the note's bottom-left to the word's right edge
       const left = r.right + GAP;
       const top = Math.max(NAV, Math.min(vh - h - 16, r.top - h + r.height * 0.6));
-      setPlace({ left, top, from: [left + 18, Math.min(top + h - 14, r.top + r.height * 0.5 + 60)], to: [r.right + 6, r.top + r.height * 0.45], ready: true });
+      setPlace({ left, top, from: [left + 18, Math.min(top + h - 14, r.top + r.height * 0.5 + 60)], to: [r.right + 6, r.top + r.height * 0.45], loop: true, ready: true });
     } else {
       // no room on the right (phones): open below
       const left = Math.max(16, Math.min(vw - 16 - w, r.left + r.width / 2 - 40));
-      const top = Math.min(vh - h - 16, r.bottom + 64);
-      setPlace({ left, top, from: [Math.min(left + w - 30, r.left + r.width / 2 + 70), top + 2], to: [r.left + r.width / 2, r.bottom + 4], ready: true });
+      const top = Math.max(NAV, Math.min(vh - h - 16, r.bottom + 58));
+      const wx = r.left + r.width / 2;
+      // start on the note's top edge, offset sideways toward the roomier side
+      const fx = Math.max(left + 24, Math.min(left + w - 24, wx + (wx < vw / 2 ? 56 : -56)));
+      setPlace({ left, top, from: [fx, top - 4], to: [wx, r.bottom + 4], loop: false, ready: true });
     }
   };
 
@@ -184,28 +196,31 @@ function Joke({ id }: { id: keyof typeof JOKES }) {
       if (!wordRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false);
     };
     const shut = () => setOpen(false);
+    const other = (e: Event) => { if ((e as CustomEvent).detail !== id) setOpen(false); };
+    addEventListener("joke-open", other);
     addEventListener("keydown", esc);
     addEventListener("pointerdown", away);
     addEventListener("scroll", shut, { passive: true });
     addEventListener("resize", shut);
-    return () => { removeEventListener("keydown", esc); removeEventListener("pointerdown", away); removeEventListener("scroll", shut); removeEventListener("resize", shut); };
-  }, [open]);
+    return () => { removeEventListener("joke-open", other); removeEventListener("keydown", esc); removeEventListener("pointerdown", away); removeEventListener("scroll", shut); removeEventListener("resize", shut); };
+  }, [open, id]);
 
   const show = () => {
     clearTimeout(close.current);
     if (open) return;
     setHost(wordRef.current?.closest("main") ?? null);
+    dispatchEvent(new CustomEvent("joke-open", { detail: id }));
     setPlace((p) => ({ ...p, ready: false }));
     setOpen(true);
   };
   const hide = () => { clearTimeout(close.current); close.current = setTimeout(() => setOpen(false), 320); };
   const popId = `joke-${id}`;
-  const arrow = place.ready ? curl(place.from[0], place.from[1], place.to[0], place.to[1]) : null;
+  const arrow = place.ready ? curl(place.from[0], place.from[1], place.to[0], place.to[1], place.loop) : null;
 
   return (
-    <span className={s.joke} onMouseEnter={show} onMouseLeave={hide}>
+    <span className={s.joke} onMouseEnter={touch ? undefined : show} onMouseLeave={touch ? undefined : hide}>
       <button ref={wordRef} type="button" className={s.jokeWord} aria-expanded={open} aria-controls={popId}
-        onClick={() => (open ? setOpen(false) : show())} onFocus={show} onBlur={hide}>
+        onClick={() => (open ? setOpen(false) : show())} onFocus={touch ? undefined : show} onBlur={touch ? undefined : hide}>
         {j.word}
         <span className={s.jokeQ} aria-hidden>?</span>
       </button>
@@ -224,8 +239,8 @@ function Joke({ id }: { id: keyof typeof JOKES }) {
             aria-label={j.label}
             className={s.jokePop}
             style={{ left: place.left, top: place.top, visibility: place.ready ? "visible" : "hidden" }}
-            onMouseEnter={show}
-            onMouseLeave={hide}
+            onMouseEnter={touch ? undefined : show}
+            onMouseLeave={touch ? undefined : hide}
           >
             <span className={`mono ${s.jokeHead}`}>
               <span>{j.label}</span>
