@@ -38,6 +38,8 @@ desk.sol makes **your worst case part of the trade.**
 | **Earn** | Deposit your TSLAx | Hedges it, sells refunds to traders, pays you the premiums plus funding. *Your Tesla finally has a job.* |
 | **Trade from Earn** | Tap **Trade** on your vault, go long 5× | Lends you the margin against your Earn shares. **$0 USDC.** *Your shares keep earning while they back your trade.* |
 
+> **The Earn vault is delta-neutral.** Spot TSLAx long plus an equal perp short, so the share price nets out. The yield is refund premiums (the vault is the LP on every pm-AMM refund market) plus perp funding.
+
 > **Liquidated means touched. Touched means paid.** Before selling a refund, the router runs your perp's own liquidation math on-chain. If any price could liquidate you without resolving the market YES, the trade doesn't happen.
 
 ## Demo, in 60 seconds
@@ -114,7 +116,7 @@ flowchart LR
 |---|---|
 | `programs/desk_router` | Opens perp + refund in **one transaction**, `protect_position`, claims. Runs the liquidation check that makes "liquidated means paid" true. |
 | `programs/desk_perp_sim` | Isolated-margin perps priced by the live Phoenix mark. *Phoenix has no devnet, so this stands in.* |
-| `programs/desk_vault` | Holder vault: tokenized stock + hedge short, funding, seeds refund markets, **lends margin against Earn shares**. |
+| `programs/desk_vault` | Delta-neutral holder vault: tokenized stock + equal perp short, funding, seeds refund markets, **lends margin against Earn shares**. |
 | `programs/desk_spot` | Test tokenized stocks, the way into the vault on devnet. |
 | `services/api` | Quotes and builds every transaction. `/perps`, `/refunded`, `/cover`, `/earn`, `/earn/margin`. |
 | `services/workers` | Relays Phoenix prices on-chain, creates and resolves markets, pays out claims, rechecks the books every tick. |

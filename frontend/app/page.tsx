@@ -113,6 +113,7 @@ export default function Home() {
           </nav>
           <nav aria-label="Legal" className="footer-col">
             <p>Legal</p>
+            <Link href="/architecture">Architecture</Link>
             <Link href="/terms">Terms of Service</Link>
             <Link href="/privacy">Privacy Policy</Link>
           </nav>

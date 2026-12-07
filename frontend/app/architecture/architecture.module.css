@@ -1,0 +1,62 @@
+.page { background: var(--night); color: var(--paper); }
+.stage { height: 100vh; display: grid; grid-template-rows: auto 1fr auto; gap: 14px; padding: 24px 28px; box-sizing: border-box; }
+
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.head h1 { font-size: clamp(1.5rem, 2.4vw, 2.2rem); font-weight: 500; letter-spacing: -0.035em; margin: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.legend span { padding: 4px 10px; border-radius: 6px; border: 2px solid; font-size: 0.78rem; }
+
+/* colour kinds, shared by legend and nodes */
+.user { background: #3a2a08; border-color: #f5b83d; color: #ffe2a3; }
+.chain { background: #241a45; border-color: #9b7bff; color: #e4dbff; }
+.ext { background: #0b3333; border-color: #2ec4b6; color: #c8fff8; }
+.money { background: #0d3320; border-color: #3ddc97; color: #c9ffe4; }
+.bad { background: #3d1212; border-color: #ff5c5c; color: #ffd0d0; }
+.check { background: #3a1030; border-color: #ff6ec7; color: #ffd6f1; }
+
+/* board: 3 lanes x 8 steps */
+.board {
+  position: relative; min-height: 0; display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr));
+  column-gap: 34px; padding: 0 22px 0 22px; border-radius: 10px; overflow: hidden;
+  background: radial-gradient(circle at 1px 1px, rgb(231 233 214 / 0.06) 1px, transparent 0) 0 0 / 22px 22px, #0f1115;
+  border: 1px solid rgb(231 233 214 / 0.12);
+}
+.lane { grid-column: 1 / -1; margin: 0 -22px; border-bottom: 1px solid rgb(231 233 214 / 0.1); position: relative; }
+.lane:last-of-type { border-bottom: 0; }
+.lane_trader { background: rgb(245 184 61 / 0.05); }
+.lane_market { background: rgb(155 123 255 / 0.07); }
+.lane_holder { background: rgb(46 196 182 / 0.05); }
+.laneLabel { position: absolute; top: 8px; left: 12px; font-family: var(--font-mono), monospace; font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ash); }
+.lane_trader .laneLabel { color: #f5b83d; }
+.lane_market .laneLabel { color: #9b7bff; }
+.lane_holder .laneLabel { color: #2ec4b6; }
+
+.cell { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 26px 0 10px; }
+.node {
+  border: 2px solid; border-radius: 8px; padding: 9px 11px; display: grid; gap: 3px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); transition: opacity 0.45s ease, transform 0.45s ease, box-shadow 0.45s ease;
+}
+.node strong { font-weight: 600; font-size: clamp(0.72rem, 0.85vw, 0.95rem); line-height: 1.2; }
+.node span { font-size: clamp(0.64rem, 0.72vw, 0.8rem); opacity: 0.8; line-height: 1.3; }
+.node code { font-family: var(--font-mono), monospace; font-size: clamp(0.56rem, 0.62vw, 0.7rem); opacity: 0.95; line-height: 1.35; margin-top: 3px; padding: 3px 5px; border-radius: 4px; background: rgb(0 0 0 / 0.35); word-break: break-word; }
+.round { border-radius: 999px; text-align: center; padding: 14px 10px; }
+
+.wires { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.wire path { fill: none; stroke: #c9ccbb; stroke-width: 1.6; stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset 0.7s ease, opacity 0.4s ease; }
+.wire text { fill: #c9ccbb; font-size: 11px; font-family: var(--font-mono), monospace; paint-order: stroke; stroke: #0f1115; stroke-width: 4px; transition: opacity 0.4s ease; }
+
+.off { opacity: 0.07; }
+.node.off { transform: scale(0.96); box-shadow: none; }
+.wire.off path { stroke-dashoffset: 1; }
+.node.now { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.12), 0 0 28px rgb(255 255 255 / 0.18); }
+.wire.now path { stroke: #fff; stroke-width: 2.2; }
+
+.caption { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px; padding: 14px 20px; border: 1px solid rgb(231 233 214 / 0.12); border-radius: 8px; background: #16191e; }
+.count { font-family: var(--font-mono), monospace; font-size: 0.85rem; color: #9b7bff; }
+.caption h2 { font-size: 1.2rem; font-weight: 500; letter-spacing: -0.02em; margin: 0 0 3px; }
+.caption p { margin: 0; color: #b9bcae; line-height: 1.45; }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: rgb(231 233 214 / 0.18); }
+.dots .dotOn { background: #9b7bff; }
+@media (max-width: 760px) { .caption { grid-template-columns: 1fr; gap: 8px; } }
